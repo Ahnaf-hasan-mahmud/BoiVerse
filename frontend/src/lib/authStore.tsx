@@ -26,17 +26,31 @@ export type AuthUser = {
   library: Book[];
 };
 
+/** Shape returned by POST /api/auth/login */
+export type ApiUser = {
+  user_id: number;
+  full_name: string;
+  username: string;
+  email: string;
+  profile_picture: string | null;
+  role: string;
+};
+
 type AuthState = {
   /** True once the user has finished onboarding and signed in. */
   signedIn: boolean;
   /** Persisted across the funnel — set on /signup, consumed by /onboarding. */
   pendingEmail: string;
+  /** JWT token from the backend. */
+  token: string;
   /** The "logged-in" user. Always present after sign-in. */
   user: AuthUser;
 };
 
 type AuthApi = AuthState & {
   setPendingEmail: (email: string) => void;
+  /** Persist JWT + user from the login/register API response. */
+  signIn: (token: string, apiUser: ApiUser) => void;
   completeOnboarding: (patch: Partial<AuthUser>) => void;
   updateProfile: (patch: Partial<AuthUser>) => void;
   addBook: (book: Omit<Book, "id">) => void;
@@ -97,6 +111,7 @@ const SEED: AuthUser = {
 const AuthContext = createContext<AuthApi | null>(null);
 
 const STORAGE_KEY = "boiverse.auth.v1";
+const JWT_STORAGE_KEY = "boiverse.token";
 
 /**
  * Local-only auth + user store.
@@ -109,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
     signedIn: false,
     pendingEmail: "",
+    token: "",
     user: SEED,
   });
 
@@ -116,12 +132,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
+      const token = localStorage.getItem(JWT_STORAGE_KEY) ?? "";
       if (!raw) return;
       const parsed = JSON.parse(raw) as AuthState;
       if (parsed && typeof parsed === "object" && parsed.user) {
         setState({
           signedIn: !!parsed.signedIn,
           pendingEmail: parsed.pendingEmail ?? "",
+          token,
           user: { ...SEED, ...parsed.user },
         });
       }
@@ -134,6 +152,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (state.token) {
+        localStorage.setItem(JWT_STORAGE_KEY, state.token);
+      } else {
+        localStorage.removeItem(JWT_STORAGE_KEY);
+      }
     } catch {
       /* quota / privacy mode — non-fatal */
     }
@@ -142,6 +165,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setPendingEmail = useCallback(
     (email: string) =>
       setState((s) => ({ ...s, pendingEmail: email })),
+    []
+  );
+
+  const signIn = useCallback(
+    (token: string, apiUser: ApiUser) =>
+      setState((s) => ({
+        ...s,
+        signedIn: true,
+        token,
+        user: {
+          ...s.user,
+          fullName: apiUser.full_name,
+          username: apiUser.username,
+          email: apiUser.email,
+          avatar: apiUser.profile_picture ?? "",
+        },
+      })),
     []
   );
 
@@ -207,7 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(
-    () => setState((s) => ({ ...s, signedIn: false })),
+    () => setState((s) => ({ ...s, signedIn: false, token: "" })),
     []
   );
 
@@ -215,6 +255,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       setPendingEmail,
+      signIn,
       completeOnboarding,
       updateProfile,
       addBook,
@@ -225,6 +266,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       state,
       setPendingEmail,
+      signIn,
       completeOnboarding,
       updateProfile,
       addBook,
