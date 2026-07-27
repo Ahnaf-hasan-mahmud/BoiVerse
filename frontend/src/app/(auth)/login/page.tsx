@@ -1,14 +1,15 @@
-// app/login/page.tsx
-// Returning reader: email + password, drops you straight into /app/profile.
+// app/(auth)/login/page.tsx
+// Returning reader: email + password, drops you into /app/profile.
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/authStore";
+import { apiFetch } from "@/lib/api";
+import type { ApiLoginUser } from "@/lib/authStore";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000";
 
 type LoginErrors = {
   email?: string;
@@ -18,7 +19,7 @@ type LoginErrors = {
 
 export default function LoginPage() {
   const router = useRouter();
-  const { signedIn, signIn } = useAuth();
+  const { isAuthenticated, isLoading, signIn } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -26,7 +27,7 @@ export default function LoginPage() {
   const [errors, setErrors] = useState<LoginErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
-  // Abort in-flight requests on unmount to prevent state updates after navigation.
+  // Abort in-flight requests on unmount.
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     return () => {
@@ -34,9 +35,12 @@ export default function LoginPage() {
     };
   }, []);
 
+  // Redirect if already authenticated.
   useEffect(() => {
-    if (signedIn) router.replace("/app/profile");
-  }, [signedIn, router]);
+    if (!isLoading && isAuthenticated) {
+      router.replace("/app/profile");
+    }
+  }, [isAuthenticated, isLoading, router]);
 
   const validate = useCallback((): LoginErrors => {
     const e: LoginErrors = {};
@@ -44,11 +48,11 @@ export default function LoginPage() {
     if (!trimmed) e.email = "Email is required.";
     else if (!EMAIL_RE.test(trimmed)) e.email = "Enter a valid email address.";
     if (!password) e.password = "Enter your password.";
-    else if (password.length < 6) e.password = "Password must be at least 6 characters.";
+    else if (password.length < 6)
+      e.password = "Password must be at least 6 characters.";
     return e;
   }, [email, password]);
 
-  // Clear per-field error as the user types.
   const handleEmailChange = useCallback(
     (ev: React.ChangeEvent<HTMLInputElement>) => {
       setEmail(ev.target.value);
@@ -82,27 +86,24 @@ export default function LoginPage() {
     setSubmitting(true);
     setErrors({});
 
-    // Cancel any previous in-flight request.
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      const res = await fetch(`${API_BASE}/api/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
-        signal: controller.signal,
-      });
+      const { ok, status, body } = await apiFetch<{ token: string; user: ApiLoginUser }>(
+        "/api/auth/login",
+        {
+          method: "POST",
+          json: { email: email.trim().toLowerCase(), password },
+          signal: controller.signal,
+        }
+      );
 
-      const body = await res.json();
-
-      if (!res.ok) {
-        // Map backend error messages to user-friendly form errors.
-        if (res.status === 401) {
+      if (!ok) {
+        if (status === 401) {
           setErrors({ form: body.message ?? "Invalid email or password." });
-        } else if (res.status === 400) {
-          // Validation errors from the server
+        } else if (status === 400) {
           setErrors({ form: body.message ?? "Please check your input." });
         } else {
           setErrors({ form: "Something went wrong. Please try again." });
@@ -110,21 +111,28 @@ export default function LoginPage() {
         return;
       }
 
-      // Persist token + user in auth store, then navigate.
-      signIn(body.data.token, body.data.user);
-      router.push("/app/profile");
+      // body.data is { token, user }
+      if (body.data) {
+        signIn(body.data.token, body.data.user);
+        router.push("/app/profile");
+      }
     } catch (err: unknown) {
-      // Ignore aborted requests (component unmounted or new request fired).
       if (err instanceof DOMException && err.name === "AbortError") return;
-      setErrors({
-        form: "Unable to reach the server. Check your connection.",
-      });
+      setErrors({ form: "Unable to reach the server. Check your connection." });
     } finally {
-      // Only reset submitting if this controller was not replaced.
       if (abortRef.current === controller) {
         setSubmitting(false);
       }
     }
+  }
+
+  // Show nothing while the initial auth check is in progress.
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Spinner />
+      </div>
+    );
   }
 
   return (
@@ -153,7 +161,11 @@ export default function LoginPage() {
         </Field>
 
         <div>
-          <Field label="Password" htmlFor="login-password" error={errors.password}>
+          <Field
+            label="Password"
+            htmlFor="login-password"
+            error={errors.password}
+          >
             <div className="relative">
               <input
                 id="login-password"
@@ -164,7 +176,9 @@ export default function LoginPage() {
                 placeholder="••••••••"
                 className="input pr-11"
                 aria-invalid={!!errors.password}
-                aria-describedby={errors.password ? "login-password-err" : undefined}
+                aria-describedby={
+                  errors.password ? "login-password-err" : undefined
+                }
                 disabled={submitting}
               />
               <button
@@ -178,14 +192,6 @@ export default function LoginPage() {
               </button>
             </div>
           </Field>
-          <div className="mt-2 flex justify-end">
-            <Link
-              href="/login"
-              className="t-small text-[color:var(--color-text-secondary)] hover:text-[color:var(--color-primary)] transition"
-            >
-              Forgot password?
-            </Link>
-          </div>
         </div>
 
         {errors.form && (
@@ -217,17 +223,17 @@ export default function LoginPage() {
   );
 }
 
+// ─── Shared sub-components ──────────────────────────────────────────────────
+
 function Field({
   label,
   htmlFor,
   error,
-  right,
   children,
 }: {
   label: string;
   htmlFor: string;
   error?: string;
-  right?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const errorId = `${htmlFor}-err`;
@@ -240,7 +246,6 @@ function Field({
         >
           {label}
         </label>
-        {right}
       </div>
       {children}
       {error && (
@@ -249,6 +254,32 @@ function Field({
         </p>
       )}
     </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <svg
+      className="animate-spin h-6 w-6 text-[color:var(--color-primary)]"
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      aria-label="Loading"
+    >
+      <circle
+        className="opacity-25"
+        cx="12"
+        cy="12"
+        r="10"
+        stroke="currentColor"
+        strokeWidth="4"
+      />
+      <path
+        className="opacity-75"
+        fill="currentColor"
+        d="M4 12a8 8 0 018-8v8H4z"
+      />
+    </svg>
   );
 }
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Logo from "@/components/landing/Logo";
 import { NAV_ITEMS } from "./navItems";
+import { useUnreadMessages } from "@/lib/useUnreadMessages";
 
 /**
  * Sticky left sidebar used inside the /app shell.
@@ -12,6 +13,7 @@ import { NAV_ITEMS } from "./navItems";
  */
 export default function Sidebar() {
   const pathname = usePathname();
+  const unreadCount = useUnreadMessages();
 
   return (
     <aside
@@ -19,8 +21,8 @@ export default function Sidebar() {
       aria-label="Primary navigation"
     >
       {/* Logo */}
-      <div className="px-6 pt-7 pb-6">
-        <Logo size={36} color="var(--color-primary)" />
+      <div className="flex h-20 items-center px-6">
+        <Logo size={56} color="var(--color-primary)" />
       </div>
 
       {/* Nav */}
@@ -49,21 +51,30 @@ export default function Sidebar() {
                       className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-1 rounded-r-full bg-[color:var(--color-accent)]"
                     />
                   )}
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    width="20"
-                    height="20"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden
-                    className="shrink-0"
-                  >
-                    {item.icon}
-                  </svg>
+                  <div className="relative shrink-0">
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      width="24"
+                      height="24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden
+                    >
+                      {item.icon}
+                    </svg>
+                    {item.href === "/app/messages" && unreadCount > 0 && (
+                      <span
+                        aria-hidden
+                        className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[color:var(--color-accent)] text-[9px] font-bold text-white border-2 border-[color:var(--color-background)]"
+                      >
+                        {unreadCount > 99 ? '99+' : unreadCount}
+                      </span>
+                    )}
+                  </div>
                   <span>{item.label}</span>
                 </Link>
               </li>
@@ -81,12 +92,12 @@ export default function Sidebar() {
           <p className="t-small mt-1 text-[color:var(--color-text-secondary)]">
             Add the books you own to your personal library.
           </p>
-          <Link
-            href="/app/library"
-            className="btn btn-primary mt-3 w-full !py-2 !px-4 !text-sm"
+          <a
+            href="/app/profile?tab=library"
+            className="btn btn-primary mt-3 w-full !py-2 !px-4 !text-sm text-center block"
           >
             Open library
-          </Link>
+          </a>
         </div>
       </div>
     </aside>

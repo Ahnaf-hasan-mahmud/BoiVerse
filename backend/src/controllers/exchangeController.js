@@ -19,7 +19,7 @@ const createRequest = async (req, res, next) => {
         if (['One or both books are archived.', 'One or both books are not available.', 'Requester cannot exchange with themselves.', 'Requester must own the offered book.'].includes(error.message)) {
             return res.status(400).json({ success: false, message: error.message, error: null });
         }
-        if (error.message === 'A pending request for this exchange already exists.') {
+        if (error.message === 'An exchange request for these two books already exists.') {
             return res.status(409).json({ success: false, message: error.message, error: null });
         }
         next(error);

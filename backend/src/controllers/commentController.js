@@ -24,8 +24,10 @@ const createComment = async (req, res, next) => {
 const getComments = async (req, res, next) => {
     try {
         const postId = req.params.postId;
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 10;
 
-        const comments = await commentService.getCommentsByPostId(postId);
+        const comments = await commentService.getCommentsByPostId(postId, page, limit);
 
         res.status(200).json({
             success: true,

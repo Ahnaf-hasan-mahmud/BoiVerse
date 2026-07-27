@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Logo from "@/components/landing/Logo";
 import { NAV_ITEMS } from "./navItems";
+import { useUnreadMessages } from "@/lib/useUnreadMessages";
 
 /**
  * Full-screen mobile navigation drawer.
@@ -18,6 +19,7 @@ export default function MobileNav({
   onClose: () => void;
 }) {
   const pathname = usePathname();
+  const unreadCount = useUnreadMessages();
 
   useEffect(() => {
     if (!open) return;
@@ -47,7 +49,7 @@ export default function MobileNav({
       {/* Drawer */}
       <div className="absolute inset-y-0 left-0 w-[85%] max-w-sm bg-[color:var(--color-background)] shadow-2xl flex flex-col">
         <div className="flex items-center justify-between px-6 pt-6 pb-4">
-          <Logo size={32} color="var(--color-primary)" />
+          <Logo size={48} color="var(--color-primary)" />
           <button
             type="button"
             onClick={onClose}
@@ -90,21 +92,30 @@ export default function MobileNav({
                         : "text-[color:var(--color-text-secondary)] hover:bg-[color:var(--color-secondary)] hover:text-[color:var(--color-primary)]"
                     }`}
                   >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      width="20"
-                      height="20"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden
-                      className="shrink-0"
-                    >
-                      {item.icon}
-                    </svg>
+                    <div className="relative shrink-0">
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 24 24"
+                        width="24"
+                        height="24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden
+                      >
+                        {item.icon}
+                      </svg>
+                      {item.href === "/app/messages" && unreadCount > 0 && (
+                        <span
+                          aria-hidden
+                          className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[color:var(--color-accent)] text-[9px] font-bold text-white border-2 border-[color:var(--color-background)]"
+                        >
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      )}
+                    </div>
                     {item.label}
                   </Link>
                 </li>

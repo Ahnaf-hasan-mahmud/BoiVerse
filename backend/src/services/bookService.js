@@ -21,7 +21,7 @@ const getAllBooks = async (page = 1, limit = 10) => {
     const [books] = await pool.execute(
         `SELECT 
             b.book_id, b.title, b.author, b.genre, b.description, b.book_condition, b.availability, b.image_url, b.created_at,
-            u.user_id AS owner_id, u.full_name AS owner_name, u.username AS owner_username, u.profile_picture AS owner_picture
+            u.user_id AS owner_id, u.full_name AS owner_name, u.username AS owner_username, u.profile_picture AS owner_picture, u.location AS owner_location
         FROM books b
         JOIN users u ON b.owner_id = u.user_id
         WHERE b.availability = 'AVAILABLE' AND b.is_archived = false
@@ -37,7 +37,7 @@ const getBookById = async (bookId) => {
     const [books] = await pool.execute(
         `SELECT 
             b.book_id, b.title, b.author, b.genre, b.description, b.book_condition, b.availability, b.image_url, b.created_at, b.owner_id,
-            u.full_name AS owner_name, u.username AS owner_username, u.profile_picture AS owner_picture
+            u.full_name AS owner_name, u.username AS owner_username, u.profile_picture AS owner_picture, u.location AS owner_location
         FROM books b
         JOIN users u ON b.owner_id = u.user_id
         WHERE b.book_id = ? AND b.is_archived = false`,
@@ -97,16 +97,14 @@ const updateBook = async (bookId, ownerId, updateData, newImageUrl) => {
         params.push(newImageUrl);
         hasUpdates = true;
         
-        // Delete old image
+        // Delete old image asynchronously
         if (book.image_url) {
             const oldImagePath = path.join(__dirname, '../../uploads/books', book.image_url);
-            if (fs.existsSync(oldImagePath)) {
-                try {
-                    fs.unlinkSync(oldImagePath);
-                } catch (err) {
+            fs.promises.unlink(oldImagePath).catch(err => {
+                if (err.code !== 'ENOENT') {
                     console.error('Failed to delete old image:', err);
                 }
-            }
+            });
         }
     }
 
@@ -148,13 +146,13 @@ const searchBooks = async (queryParam) => {
     const [books] = await pool.execute(
         `SELECT 
             b.book_id, b.title, b.author, b.genre, b.description, b.book_condition, b.availability, b.image_url, b.created_at,
-            u.user_id AS owner_id, u.full_name AS owner_name, u.username AS owner_username, u.profile_picture AS owner_picture
+            u.user_id AS owner_id, u.full_name AS owner_name, u.username AS owner_username, u.profile_picture AS owner_picture, u.location AS owner_location
         FROM books b
         JOIN users u ON b.owner_id = u.user_id
-        WHERE (b.title LIKE ? OR b.author LIKE ? OR b.genre LIKE ?)
+        WHERE (b.title LIKE ? OR b.author LIKE ? OR b.genre LIKE ? OR u.full_name LIKE ? OR u.username LIKE ?)
         AND b.availability = 'AVAILABLE' AND b.is_archived = false
         ORDER BY b.created_at DESC`,
-        [searchString, searchString, searchString]
+        [searchString, searchString, searchString, searchString, searchString]
     );
     return books;
 };

@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const notificationService = require('./notificationService');
 
 const likePost = async (userId, postId) => {
     const connection = await pool.getConnection();
@@ -41,7 +42,20 @@ const likePost = async (userId, postId) => {
 
         await connection.commit();
 
-        // TODO: if (postOwnerId !== userId) { createNotification(...) }
+        // Fetch the sender's name
+        const [users] = await pool.execute('SELECT full_name FROM users WHERE user_id = ?', [userId]);
+        const senderName = users[0]?.full_name || 'Someone';
+
+        // For testing purposes, we allow users to be notified of their own likes
+        // if (postOwnerId !== userId) {
+            await notificationService.createNotification(
+                postOwnerId,
+                'POST_LIKED',
+                'New Like',
+                `${senderName} liked your post.`,
+                postId
+            );
+        // }
         
         return {
             like_id: result.insertId,
@@ -99,7 +113,9 @@ const unlikePost = async (userId, postId) => {
     }
 };
 
-const getPostLikes = async (postId) => {
+const getPostLikes = async (postId, page = 1, limit = 10) => {
+    const offset = (page - 1) * limit;
+
     // Verify post exists
     const [posts] = await pool.execute(
         'SELECT post_id FROM posts WHERE post_id = ?',
@@ -115,12 +131,18 @@ const getPostLikes = async (postId) => {
          FROM likes l
          JOIN users u ON l.user_id = u.user_id
          WHERE l.post_id = ?
-         ORDER BY l.created_at DESC`,
+         ORDER BY l.created_at DESC
+         LIMIT ? OFFSET ?`,
+        [postId, String(limit), String(offset)]
+    );
+
+    const [[{ total_count }]] = await pool.execute(
+        'SELECT COUNT(*) as total_count FROM likes WHERE post_id = ?',
         [postId]
     );
 
     return {
-        like_count: rows.length,
+        like_count: total_count,
         users: rows.map(row => ({
             user_id: row.user_id,
             full_name: row.full_name,

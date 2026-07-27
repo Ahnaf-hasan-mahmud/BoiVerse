@@ -9,6 +9,12 @@ const createPost = async (userId, content, imageUrl) => {
         [userId, content || null, imageUrl || null]
     );
 
+    // Award 5 points for creating a post
+    await pool.execute(
+        'UPDATE users SET points = points + 5 WHERE user_id = ?',
+        [userId]
+    );
+
     return result.insertId;
 };
 
@@ -161,12 +167,12 @@ const updatePost = async (postId, userId, content, newImageUrl) => {
         query += ', image_url = ?';
         params.push(newImageUrl);
         
-        // Delete old image
+        // Delete old image asynchronously
         if (post.image_url) {
             const oldImagePath = path.join(__dirname, '../../uploads/posts', post.image_url);
-            if (fs.existsSync(oldImagePath)) {
-                try { fs.unlinkSync(oldImagePath); } catch (e) { console.error('Failed to delete old post image:', e); }
-            }
+            fs.promises.unlink(oldImagePath).catch(e => {
+                if (e.code !== 'ENOENT') console.error('Failed to delete old post image:', e);
+            });
         }
     }
 
@@ -200,12 +206,12 @@ const deletePost = async (postId, userId) => {
         throw new Error('Unauthorized to delete this post.');
     }
 
-    // Delete image if exists
+    // Delete image asynchronously if exists
     if (post.image_url) {
         const imagePath = path.join(__dirname, '../../uploads/posts', post.image_url);
-        if (fs.existsSync(imagePath)) {
-            try { fs.unlinkSync(imagePath); } catch (e) { console.error('Failed to delete post image:', e); }
-        }
+        fs.promises.unlink(imagePath).catch(e => {
+            if (e.code !== 'ENOENT') console.error('Failed to delete post image:', e);
+        });
     }
 
     // Note: Do NOT delete comments or likes yet, as per requirements.

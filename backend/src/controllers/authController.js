@@ -68,7 +68,15 @@ const getProfile = async (req, res, next) => {
     }
 };
 
+const { addToBlocklist } = require('../utils/tokenBlocklist');
+
 const logout = (req, res) => {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+        const token = authHeader.split(' ')[1];
+        addToBlocklist(token);
+    }
+
     res.status(200).json({
         success: true,
         message: 'User logged out successfully.',

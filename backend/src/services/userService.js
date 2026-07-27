@@ -64,16 +64,14 @@ const updateProfile = async (userId, updateData, newProfilePicture) => {
         params.push(newProfilePicture);
         hasUpdates = true;
         
-        // Delete old profile picture from disk
+        // Delete old profile picture from disk asynchronously
         if (user.profile_picture) {
             const oldImagePath = path.join(__dirname, '../../uploads/profile', user.profile_picture);
-            if (fs.existsSync(oldImagePath)) {
-                try {
-                    fs.unlinkSync(oldImagePath);
-                } catch (err) {
+            fs.promises.unlink(oldImagePath).catch(err => {
+                if (err.code !== 'ENOENT') {
                     console.error('Failed to delete old profile picture:', err);
                 }
-            }
+            });
         }
     }
 

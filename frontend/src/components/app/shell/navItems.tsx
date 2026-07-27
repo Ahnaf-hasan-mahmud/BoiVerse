@@ -43,8 +43,8 @@ export const NAV_ITEMS: NavItem[] = [
     icon: strokeIcon("M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"),
   },
   {
-    href: "/app/library",
-    label: "My Library",
+    href: "/app/my-posts",
+    label: "My Posts",
     icon: strokeIcon("M4 4h4v16H4zM10 4h4v16h-4zM14 5l5 1.5-2.8 15.5-5-1.5z"),
   },
   {
@@ -69,13 +69,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Messages",
     icon: strokeIcon("M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4 3v-3H6a2 2 0 0 1-2-2Z"),
   },
-  {
-    href: "/app/notifications",
-    label: "Notifications",
-    icon: strokeIcon(
-      "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Zm4 3a2 2 0 0 0 4 0"
-    ),
-  },
+
   {
     href: "/app/profile",
     label: "Profile",

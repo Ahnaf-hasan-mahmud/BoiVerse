@@ -20,7 +20,7 @@ const createMessage = async (req, res, next) => {
             return res.status(403).json({ success: false, message: error.message, error: null });
         }
         if (error.message === 'Messaging is not allowed for this exchange status.') {
-            return res.status(400).json({ success: false, message: error.message, error: null });
+            return res.status(403).json({ success: false, message: error.message, error: null });
         }
         next(error);
     }
@@ -30,8 +30,10 @@ const getConversation = async (req, res, next) => {
     try {
         const userId = req.user.user_id;
         const requestId = req.params.requestId;
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 50;
 
-        const messages = await messageService.getConversation(userId, requestId);
+        const messages = await messageService.getConversation(userId, requestId, page, limit);
 
         res.status(200).json({
             success: true,
@@ -88,9 +90,25 @@ const markAsRead = async (req, res, next) => {
     }
 };
 
+const getUnreadCount = async (req, res, next) => {
+    try {
+        const userId = req.user.user_id;
+        const count = await messageService.getUnreadCount(userId);
+
+        res.status(200).json({
+            success: true,
+            message: 'Unread message count retrieved successfully.',
+            data: { unread_count: count }
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
     createMessage,
     getConversation,
     getConversations,
-    markAsRead
+    markAsRead,
+    getUnreadCount
 };

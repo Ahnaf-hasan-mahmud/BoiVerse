@@ -1,4 +1,5 @@
 const { verifyToken } = require('../utils/jwt');
+const { isTokenBlocklisted } = require('../utils/tokenBlocklist');
 
 const authenticate = (req, res, next) => {
     const authHeader = req.headers.authorization;
@@ -12,6 +13,14 @@ const authenticate = (req, res, next) => {
     }
 
     const token = authHeader.split(' ')[1];
+
+    if (isTokenBlocklisted(token)) {
+        return res.status(401).json({
+            success: false,
+            message: 'Invalid or expired token',
+            error: null
+        });
+    }
 
     try {
         const decoded = verifyToken(token);

@@ -1,5 +1,20 @@
 "use client";
 
+/**
+ * authStore.tsx — Real authentication store.
+ *
+ * Responsibilities:
+ * - Login / Register / Logout
+ * - Load profile from backend on startup (if JWT exists)
+ * - Expose isLoading so pages can show a spinner while validating
+ * - Persist JWT to localStorage via api.ts helpers
+ * - Clear token automatically on 401
+ *
+ * What does NOT live here:
+ * - Library / Books  (handled by Milestone 4)
+ * - Exchange / Posts / etc.
+ */
+
 import {
   createContext,
   useCallback,
@@ -9,25 +24,27 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import type { Book } from "@/lib/books";
-import { CHATTOGRAM_THANAS } from "@/lib/thanas";
+import { apiFetch, saveToken, clearToken } from "@/lib/api";
 
-export type Thana = (typeof CHATTOGRAM_THANAS)[number];
+// ─── Types ─────────────────────────────────────────────────────────────────
 
+/** The shape of the authenticated user stored in React context. */
 export type AuthUser = {
-  avatar: string;
-  fullName: string;
+  user_id: number;
+  full_name: string;
   username: string;
   email: string;
-  bio: string;
-  thana: Thana;
-  joinedAt: string;
+  profile_picture: string | null;
+  location: string | null;
+  bio: string | null;
   points: number;
-  library: Book[];
+  role: string;
+  status: string;
+  created_at: string;
 };
 
-/** Shape returned by POST /api/auth/login */
-export type ApiUser = {
+/** Shape returned by the login/register API response (data.user). */
+export type ApiLoginUser = {
   user_id: number;
   full_name: string;
   username: string;
@@ -37,256 +54,156 @@ export type ApiUser = {
 };
 
 type AuthState = {
-  /** True once the user has finished onboarding and signed in. */
-  signedIn: boolean;
-  /** Persisted across the funnel — set on /signup, consumed by /onboarding. */
+  /** True once profile has been fetched or the absence of a token is confirmed. */
+  isLoading: boolean;
+  /** True when a valid JWT and user profile are in state. */
+  isAuthenticated: boolean;
+  /** The logged-in user. Null when unauthenticated. */
+  user: AuthUser | null;
+  /**
+   * Transient value passed from /signup → /onboarding.
+   * Stores the email and password typed in the signup form so the
+   * onboarding page can submit the full registration request.
+   */
   pendingEmail: string;
-  /** JWT token from the backend. */
-  token: string;
-  /** The "logged-in" user. Always present after sign-in. */
-  user: AuthUser;
+  pendingPassword: string;
 };
 
 type AuthApi = AuthState & {
-  setPendingEmail: (email: string) => void;
-  /** Persist JWT + user from the login/register API response. */
-  signIn: (token: string, apiUser: ApiUser) => void;
-  completeOnboarding: (patch: Partial<AuthUser>) => void;
-  updateProfile: (patch: Partial<AuthUser>) => void;
-  addBook: (book: Omit<Book, "id">) => void;
-  removeBook: (id: string) => void;
-  toggleAvailable: (id: string) => void;
+  /** Called by the signup page to hand off credentials to onboarding. */
+  setPendingAuth: (email: string, password: string) => void;
+  /**
+   * Called after a successful login or register API call.
+   * Saves the token and hydrates the user from the API user object.
+   */
+  signIn: (token: string, apiUser: ApiLoginUser) => void;
+  /**
+   * Re-fetches the full user profile from GET /api/users/profile.
+   * Call this after profile edits to refresh the context.
+   */
+  refreshProfile: () => Promise<void>;
+  /** Clears all state and removes the JWT. */
   signOut: () => void;
 };
 
-const SEED: AuthUser = {
-  avatar: "",
-  fullName: "Anwara Tahsin",
-  username: "anwara_reads",
-  email: "anwara@boiverse.app",
-  bio: "Slow reader, fast annotator. I collect literary fiction and the occasional battered thriller. Always trading books in Chattogram.",
-  thana: "Panchlaish",
-  joinedAt: "2025-11-14",
-  points: 0,
-  library: [
-    {
-      id: "bk_01",
-      cover:
-        "https://images.unsplash.com/photo-1544947950-fa07a98d237f?auto=format&fit=crop&w=480&q=80",
-      title: "The Night Circus",
-      author: "Erin Morgenstern",
-      genre: "Fantasy",
-      condition: "Like new",
-      available: true,
-      description:
-        "A travelling circus becomes the venue for a magical competition between two young illusionists.",
-    },
-    {
-      id: "bk_02",
-      cover:
-        "https://images.unsplash.com/photo-1495446815901-a7297e633e8d?auto=format&fit=crop&w=480&q=80",
-      title: "Pachinko",
-      author: "Min Jin Lee",
-      genre: "Historical Fiction",
-      condition: "Good",
-      available: true,
-      description:
-        "Four generations of a Korean family struggle, sacrifice, and endure across twentieth-century Japan.",
-    },
-    {
-      id: "bk_03",
-      cover:
-        "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?auto=format&fit=crop&w=480&q=80",
-      title: "Educated",
-      author: "Tara Westover",
-      genre: "Memoir",
-      condition: "Very good",
-      available: false,
-      description:
-        "A woman raised by survivalists in the Idaho mountains describes her journey to Cambridge and beyond.",
-    },
-  ],
-};
+// ─── Context ────────────────────────────────────────────────────────────────
 
 const AuthContext = createContext<AuthApi | null>(null);
 
-const STORAGE_KEY = "boiverse.auth.v1";
-const JWT_STORAGE_KEY = "boiverse.token";
+// ─── Provider ───────────────────────────────────────────────────────────────
 
-/**
- * Local-only auth + user store.
- *
- * Frontend-only until MySQL lands. The shape mirrors what a real
- * /api/me response will look like, so swapping in a fetch later is
- * a one-file change.
- */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({
-    signedIn: false,
+    isLoading: true,
+    isAuthenticated: false,
+    user: null,
     pendingEmail: "",
-    token: "",
-    user: SEED,
+    pendingPassword: "",
   });
 
-  // Hydrate from localStorage on mount (client only).
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const token = localStorage.getItem(JWT_STORAGE_KEY) ?? "";
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as AuthState;
-      if (parsed && typeof parsed === "object" && parsed.user) {
-        setState({
-          signedIn: !!parsed.signedIn,
-          pendingEmail: parsed.pendingEmail ?? "",
-          token,
-          user: { ...SEED, ...parsed.user },
-        });
-      }
-    } catch {
-      /* ignore corrupted storage */
+  /**
+   * On mount: if a JWT exists in localStorage, validate it by calling
+   * GET /api/users/profile. On success → hydrate the user. On failure → clear token.
+   */
+  const bootstrapAuth = useCallback(async () => {
+    const token =
+      typeof window !== "undefined"
+        ? localStorage.getItem("boiverse.token")
+        : null;
+
+    if (!token) {
+      setState((s) => ({ ...s, isLoading: false }));
+      return;
+    }
+
+    const { ok, body } = await apiFetch<{ user: AuthUser }>("/api/users/profile");
+
+    if (ok && body.data && body.data.user) {
+      setState((s) => ({
+        ...s,
+        isLoading: false,
+        isAuthenticated: true,
+        user: body.data!.user,
+      }));
+    } else {
+      // Token was invalid or expired — apiFetch already cleared it.
+      setState((s) => ({
+        ...s,
+        isLoading: false,
+        isAuthenticated: false,
+        user: null,
+      }));
     }
   }, []);
 
-  // Persist on change.
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      if (state.token) {
-        localStorage.setItem(JWT_STORAGE_KEY, state.token);
-      } else {
-        localStorage.removeItem(JWT_STORAGE_KEY);
-      }
-    } catch {
-      /* quota / privacy mode — non-fatal */
+    bootstrapAuth();
+  }, [bootstrapAuth]);
+
+  const setPendingAuth = useCallback((email: string, password: string) => {
+    setState((s) => ({ ...s, pendingEmail: email, pendingPassword: password }));
+  }, []);
+
+  const signIn = useCallback((token: string, apiUser: ApiLoginUser) => {
+    saveToken(token);
+    // Map the login response (ApiLoginUser) onto AuthUser shape.
+    // Fields not returned by login (bio, location, etc.) start as null;
+    // refreshProfile() will populate them.
+    setState((s) => ({
+      ...s,
+      isAuthenticated: true,
+      user: {
+        user_id: apiUser.user_id,
+        full_name: apiUser.full_name,
+        username: apiUser.username,
+        email: apiUser.email,
+        profile_picture: apiUser.profile_picture ?? null,
+        role: apiUser.role ?? "user",
+        location: null,
+        bio: null,
+        points: 0,
+        status: "ACTIVE",
+        created_at: new Date().toISOString(),
+      },
+    }));
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const { ok, body } = await apiFetch<{ user: AuthUser }>("/api/users/profile");
+    if (ok && body.data && body.data.user) {
+      setState((s) => ({ ...s, user: body.data!.user }));
     }
-  }, [state]);
+  }, []);
 
-  const setPendingEmail = useCallback(
-    (email: string) =>
-      setState((s) => ({ ...s, pendingEmail: email })),
-    []
-  );
-
-  const signIn = useCallback(
-    (token: string, apiUser: ApiUser) =>
-      setState((s) => ({
-        ...s,
-        signedIn: true,
-        token,
-        user: {
-          ...s.user,
-          fullName: apiUser.full_name,
-          username: apiUser.username,
-          email: apiUser.email,
-          avatar: apiUser.profile_picture ?? "",
-        },
-      })),
-    []
-  );
-
-  const completeOnboarding = useCallback(
-    (patch: Partial<AuthUser>) =>
-      setState((s) => ({
-        ...s,
-        signedIn: true,
-        pendingEmail: "",
-        user: {
-          ...s.user,
-          ...patch,
-          email: patch.email || s.pendingEmail || s.user.email,
-          joinedAt: s.user.joinedAt || new Date().toISOString().slice(0, 10),
-          points: s.user.points ?? 0,
-        },
-      })),
-    []
-  );
-
-  const updateProfile = useCallback(
-    (patch: Partial<AuthUser>) =>
-      setState((s) => ({ ...s, user: { ...s.user, ...patch } })),
-    []
-  );
-
-  const addBook = useCallback(
-    (book: Omit<Book, "id">) =>
-      setState((s) => ({
-        ...s,
-        user: {
-          ...s.user,
-          library: [
-            { ...book, id: `bk_${Math.random().toString(36).slice(2, 8)}` },
-            ...s.user.library,
-          ],
-        },
-      })),
-    []
-  );
-
-  const removeBook = useCallback(
-    (id: string) =>
-      setState((s) => ({
-        ...s,
-        user: { ...s.user, library: s.user.library.filter((b) => b.id !== id) },
-      })),
-    []
-  );
-
-  const toggleAvailable = useCallback(
-    (id: string) =>
-      setState((s) => ({
-        ...s,
-        user: {
-          ...s.user,
-          library: s.user.library.map((b) =>
-            b.id === id ? { ...b, available: !b.available } : b
-          ),
-        },
-      })),
-    []
-  );
-
-  const signOut = useCallback(
-    () => setState((s) => ({ ...s, signedIn: false, token: "" })),
-    []
-  );
+  const signOut = useCallback(() => {
+    clearToken();
+    setState({
+      isLoading: false,
+      isAuthenticated: false,
+      user: null,
+      pendingEmail: "",
+      pendingPassword: "",
+    });
+  }, []);
 
   const value = useMemo<AuthApi>(
     () => ({
       ...state,
-      setPendingEmail,
+      setPendingAuth,
       signIn,
-      completeOnboarding,
-      updateProfile,
-      addBook,
-      removeBook,
-      toggleAvailable,
+      refreshProfile,
       signOut,
     }),
-    [
-      state,
-      setPendingEmail,
-      signIn,
-      completeOnboarding,
-      updateProfile,
-      addBook,
-      removeBook,
-      toggleAvailable,
-      signOut,
-    ]
+    [state, setPendingAuth, signIn, refreshProfile, signOut]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// ─── Hooks ──────────────────────────────────────────────────────────────────
+
 export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used inside <AuthProvider>");
   return ctx;
-}
-
-/** Convenience selector hook for profile pages. */
-export function useCurrentUser() {
-  const { user, updateProfile, addBook, removeBook, toggleAvailable } = useAuth();
-  return { user, updateProfile, addBook, removeBook, toggleAvailable };
 }

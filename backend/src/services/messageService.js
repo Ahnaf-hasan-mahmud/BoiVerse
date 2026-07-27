@@ -19,7 +19,7 @@ const createMessage = async (senderId, requestId, messageText) => {
     }
 
     // Verify valid status
-    const allowedStatuses = ['PENDING', 'ACCEPTED', 'COMPLETED'];
+    const allowedStatuses = ['ACCEPTED'];
     if (!allowedStatuses.includes(request.status)) {
         throw new Error('Messaging is not allowed for this exchange status.');
     }
@@ -46,7 +46,9 @@ const createMessage = async (senderId, requestId, messageText) => {
     };
 };
 
-const getConversation = async (userId, requestId) => {
+const getConversation = async (userId, requestId, page = 1, limit = 50) => {
+    const offset = (page - 1) * limit;
+
     const [requests] = await pool.execute(
         'SELECT requester_id, owner_id FROM exchange_requests WHERE request_id = ?',
         [requestId]
@@ -62,11 +64,11 @@ const getConversation = async (userId, requestId) => {
     }
 
     const [messages] = await pool.execute(
-        'SELECT message_id, request_id, sender_id, receiver_id, message, is_read, created_at FROM messages WHERE request_id = ? ORDER BY created_at ASC',
-        [requestId]
+        'SELECT message_id, request_id, sender_id, receiver_id, message, is_read, created_at FROM messages WHERE request_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?',
+        [requestId, String(limit), String(offset)]
     );
 
-    return messages;
+    return messages.reverse(); // Return in chronological order
 };
 
 const getConversations = async (userId) => {
@@ -77,7 +79,7 @@ const getConversations = async (userId) => {
             er.status,
             m.message_id AS last_message_id,
             m.message AS last_message,
-            m.created_at AS last_message_time,
+            COALESCE(m.created_at, er.created_at) AS last_message_time,
             m.sender_id,
             IF(er.requester_id = ?, er.owner_id, er.requester_id) AS other_user_id,
             u.full_name AS other_user_name,
@@ -88,15 +90,16 @@ const getConversations = async (userId) => {
              AND receiver_id = ? 
              AND is_read = false) AS unread_count
          FROM exchange_requests er
-         JOIN messages m ON m.request_id = er.request_id
          JOIN users u ON u.user_id = IF(er.requester_id = ?, er.owner_id, er.requester_id)
+         LEFT JOIN messages m ON m.request_id = er.request_id 
+             AND m.message_id = (
+                 SELECT MAX(message_id) 
+                 FROM messages 
+                 WHERE request_id = er.request_id
+             )
          WHERE (er.requester_id = ? OR er.owner_id = ?)
-         AND m.message_id = (
-             SELECT MAX(message_id) 
-             FROM messages 
-             WHERE request_id = er.request_id
-         )
-         ORDER BY m.created_at DESC`,
+         AND er.status != 'PENDING'
+         ORDER BY COALESCE(m.created_at, er.created_at) DESC`,
         [userId, userId, userId, userId, userId]
     );
 
@@ -127,9 +130,18 @@ const markAsRead = async (userId, messageId) => {
     return true;
 };
 
+const getUnreadCount = async (userId) => {
+    const [[{ unread_count }]] = await pool.execute(
+        'SELECT COUNT(*) as unread_count FROM messages WHERE receiver_id = ? AND is_read = false',
+        [userId]
+    );
+    return Number(unread_count);
+};
+
 module.exports = {
     createMessage,
     getConversation,
     getConversations,
-    markAsRead
+    markAsRead,
+    getUnreadCount
 };

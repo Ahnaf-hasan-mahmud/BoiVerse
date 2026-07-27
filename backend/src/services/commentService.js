@@ -1,9 +1,10 @@
 const pool = require('../config/db');
+const notificationService = require('./notificationService');
 
 const createComment = async (userId, postId, content) => {
     // Verify post exists
     const [posts] = await pool.execute(
-        'SELECT post_id FROM posts WHERE post_id = ?',
+        'SELECT post_id, user_id AS post_owner_id FROM posts WHERE post_id = ?',
         [postId]
     );
 
@@ -11,16 +12,35 @@ const createComment = async (userId, postId, content) => {
         throw new Error('Post not found.');
     }
 
+    const postOwnerId = posts[0].post_owner_id;
+
     const [result] = await pool.execute(
         `INSERT INTO comments (post_id, user_id, content, created_at, updated_at) 
          VALUES (?, ?, ?, NOW(), NOW())`,
         [postId, userId, content]
     );
 
+    // Fetch the sender's name
+    const [users] = await pool.execute('SELECT full_name FROM users WHERE user_id = ?', [userId]);
+    const senderName = users[0]?.full_name || 'Someone';
+
+    // For testing purposes, allow self-notification
+    // if (postOwnerId !== userId) {
+        await notificationService.createNotification(
+            postOwnerId,
+            'POST_COMMENT',
+            'New Comment',
+            `${senderName} commented on your post.`,
+            postId
+        );
+    // }
+
     return result.insertId;
 };
 
-const getCommentsByPostId = async (postId) => {
+const getCommentsByPostId = async (postId, page = 1, limit = 10) => {
+    const offset = (page - 1) * limit;
+
     // Verify post exists
     const [posts] = await pool.execute(
         'SELECT post_id FROM posts WHERE post_id = ?',
@@ -38,8 +58,9 @@ const getCommentsByPostId = async (postId) => {
          FROM comments c
          JOIN users u ON c.user_id = u.user_id
          WHERE c.post_id = ?
-         ORDER BY c.created_at ASC`,
-        [postId]
+         ORDER BY c.created_at ASC
+         LIMIT ? OFFSET ?`,
+        [postId, String(limit), String(offset)]
     );
 
     const formattedRows = rows.map(row => ({

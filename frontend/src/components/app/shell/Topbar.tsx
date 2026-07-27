@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_ITEMS } from "./navItems";
+import { apiFetch } from "@/lib/api";
 
 /**
  * Top bar shown on tablet/mobile (and as a header strip on desktop too).
@@ -20,7 +21,21 @@ export default function Topbar({
   const current =
     NAV_ITEMS.find((item) =>
       item.href === "/app" ? pathname === "/app" : pathname?.startsWith(item.href)
-    ) ?? NAV_ITEMS[0];
+    ) ?? { label: "Home", href: "/app", icon: null }; // fallback since we removed Notifications
+
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    const fetchCount = async () => {
+      const { ok, body } = await apiFetch('/api/notifications/unread-count');
+      if (ok && body.data) {
+        setUnreadCount((body.data as any).unread_count);
+      }
+    };
+    fetchCount();
+    const timer = setInterval(fetchCount, 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   return (
     <header className="sticky top-0 z-30 border-b border-[color:var(--color-card)] bg-[color:var(--color-background)] supports-[backdrop-filter]:bg-[color:var(--color-background)]/95 supports-[backdrop-filter]:backdrop-blur-md">
@@ -59,8 +74,8 @@ export default function Topbar({
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
-              width="18"
-              height="18"
+              width="20"
+              height="20"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.8"
@@ -89,8 +104,8 @@ export default function Topbar({
             <svg
               xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
-              width="20"
-              height="20"
+              width="24"
+              height="24"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.6"
@@ -101,17 +116,21 @@ export default function Topbar({
               <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Z" />
               <path d="M10 19a2 2 0 0 0 4 0" />
             </svg>
-            <span
-              aria-hidden
-              className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[color:var(--color-accent)]"
-            />
+            {unreadCount > 0 && (
+              <span
+                aria-hidden
+                className="absolute top-0 right-0 flex h-4 w-4 items-center justify-center rounded-full bg-[color:var(--color-accent)] text-[9px] font-bold text-white border-2 border-[color:var(--color-background)]"
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </Link>
 
           {/* Avatar */}
           <Link
             href="/app/profile"
             aria-label="Open profile"
-            className="block h-9 w-9 overflow-hidden rounded-full border border-[color:var(--color-card)] bg-[color:var(--color-secondary)] hover:ring-2 hover:ring-[color:var(--color-accent)]/40 transition"
+            className="block h-10 w-10 overflow-hidden rounded-full border border-[color:var(--color-card)] bg-[color:var(--color-secondary)] hover:ring-2 hover:ring-[color:var(--color-accent)]/40 transition"
           >
             <svg viewBox="0 0 40 40" className="h-full w-full" aria-hidden>
               <rect width="40" height="40" fill="var(--color-secondary)" />

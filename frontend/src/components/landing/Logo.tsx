@@ -20,12 +20,12 @@ type LogoProps = {
  */
 export function Logo({
   showWordmark = true,
-  size = 40,
+  size = 56,
   color = "var(--color-primary)",
   className = "",
 }: LogoProps) {
-  // Wordmark scales with the icon so the lockup stays balanced.
-  const wordmarkPx = Math.max(20, Math.round(size * 1.05));
+  // Wordmark scales proportionally to the icon height
+  const wordmarkPx = Math.max(16, Math.round(size * 0.45));
 
   return (
     <Link
@@ -44,88 +44,50 @@ export function Logo({
         style={{ color }}
       >
         {/* ---- Book "B" (left) ---- */}
-        {/* Left cover */}
+        {/* Bottom-left block */}
         <path
-          d="M44 56 L44 188 L96 200 L96 68 Z"
+          d="M 85 175 L 35 150 L 35 110 L 85 130 Z"
           fill="currentColor"
         />
-        {/* Right cover */}
+        {/* Top-left block (curved) */}
         <path
-          d="M96 68 L96 200 C120 196 132 184 132 168 C132 154 122 142 108 138
-             C118 134 126 124 126 112 C126 96 114 84 96 80 Z"
+          d="M 85 110 L 35 90 C 35 65, 55 65, 85 65 Z"
           fill="currentColor"
         />
-        {/* Page slits along the spine */}
+        {/* Pages fanning out */}
+        <line x1="85" y1="125" x2="35" y2="105" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="85" y1="120" x2="35" y2="100" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+        <line x1="85" y1="115" x2="35" y2="95" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+        
+        {/* Bottom-right lobe of the 'B' */}
         <path
-          d="M62 84 L88 90 L88 94 L62 88 Z"
-          fill="#FCFAF5"
-        />
-        <path
-          d="M64 92 L88 98 L88 102 L64 96 Z"
-          fill="#FCFAF5"
-        />
-        <path
-          d="M66 100 L88 106 L88 110 L66 104 Z"
-          fill="#FCFAF5"
-        />
-        <path
-          d="M68 108 L88 114 L88 118 L68 112 Z"
-          fill="#FCFAF5"
-        />
-        {/* Center seam highlight */}
-        <line
-          x1="96"
-          y1="68"
-          x2="96"
-          y2="200"
-          stroke="#FCFAF5"
-          strokeWidth="1.5"
-          opacity="0.5"
+          d="M 85 115 C 145 105, 150 165, 85 175 Z"
+          fill="currentColor"
         />
 
         {/* ---- Connected-node "V" (right) ---- */}
-        {/* Edges (drawn first so nodes sit on top) */}
-        <line
-          x1="150"
-          y1="80"
-          x2="196"
-          y2="200"
-          stroke="currentColor"
-          strokeWidth="9"
-          strokeLinecap="round"
-        />
-        <line
-          x1="220"
-          y1="80"
-          x2="196"
-          y2="200"
-          stroke="currentColor"
-          strokeWidth="9"
-          strokeLinecap="round"
-        />
-        {/* Top connecting tick */}
-        <line
-          x1="150"
-          y1="80"
-          x2="220"
-          y2="80"
-          stroke="currentColor"
-          strokeWidth="6"
-          strokeLinecap="round"
-          opacity="0.85"
-        />
+        {/* Connection from Spine to Left Node */}
+        <line x1="85" y1="90" x2="135" y2="85" stroke="currentColor" strokeWidth="8" strokeLinecap="round" />
+        
+        {/* V Left Arm */}
+        <line x1="135" y1="85" x2="165" y2="155" stroke="currentColor" strokeWidth="8" strokeLinecap="round" />
+        
+        {/* V Right Arm */}
+        <line x1="165" y1="155" x2="195" y2="85" stroke="currentColor" strokeWidth="8" strokeLinecap="round" />
+        
         {/* Nodes */}
-        <circle cx="150" cy="80" r="14" fill="currentColor" />
-        <circle cx="220" cy="80" r="14" fill="currentColor" />
-        <circle cx="196" cy="200" r="14" fill="currentColor" />
+        <circle cx="135" cy="85" r="12" fill="currentColor" />
+        <circle cx="165" cy="155" r="12" fill="currentColor" />
+        <circle cx="195" cy="85" r="12" fill="currentColor" />
       </svg>
 
       {showWordmark && (
         <span
-          className="font-display font-bold tracking-[0.04em]"
+          className="font-display tracking-[0.04em] flex items-center"
           style={{ color, fontSize: wordmarkPx, lineHeight: 1 }}
         >
-          BOIVERSE
+          <span className="font-extrabold">BOI</span>
+          <span className="font-medium opacity-80">VERSE</span>
         </span>
       )}
     </Link>
