@@ -3,7 +3,8 @@ const {
     createMessage,
     getConversation,
     getConversations,
-    markAsRead
+    markAsRead,
+    getUnreadCount
 } = require('../controllers/messageController');
 const { authenticate } = require('../middleware/authMiddleware');
 const {
@@ -19,6 +20,7 @@ router.use(authenticate);
 
 // Specific routes before parameterized
 router.get('/conversations', getConversations);
+router.get('/unread-count', getUnreadCount);
 
 router.post('/', validateCreateMessage, createMessage);
 router.get('/:requestId', validateRequestId, getConversation);

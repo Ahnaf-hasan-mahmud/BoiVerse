@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const notificationService = require('./notificationService');
 
 const createRequest = async (requesterId, requestedBookId, offeredBookId) => {
     const connection = await pool.getConnection();
@@ -39,11 +40,10 @@ const createRequest = async (requesterId, requestedBookId, offeredBookId) => {
             throw new Error('Requester must own the offered book.');
         }
 
-        // Prevent duplicate PENDING requests in both directions
+        // Prevent duplicate requests between these two books regardless of status
         const [existingRequests] = await connection.execute(
             `SELECT request_id FROM exchange_requests 
-             WHERE status = 'PENDING' 
-             AND (
+             WHERE (
                  (requested_book_id = ? AND offered_book_id = ?) 
                  OR 
                  (requested_book_id = ? AND offered_book_id = ?)
@@ -52,7 +52,7 @@ const createRequest = async (requesterId, requestedBookId, offeredBookId) => {
         );
 
         if (existingRequests.length > 0) {
-            throw new Error('A pending request for this exchange already exists.');
+            throw new Error('An exchange request for these two books already exists.');
         }
 
         const [result] = await connection.execute(
@@ -60,6 +60,19 @@ const createRequest = async (requesterId, requestedBookId, offeredBookId) => {
              (requester_id, owner_id, requested_book_id, offered_book_id, status, created_at) 
              VALUES (?, ?, ?, ?, 'PENDING', NOW())`,
             [requesterId, requestedBook.owner_id, requestedBookId, offeredBookId]
+        );
+
+        // Fetch the sender's name
+        const [users] = await connection.execute('SELECT full_name FROM users WHERE user_id = ?', [requesterId]);
+        const senderName = users[0]?.full_name || 'Someone';
+
+        // Notify the owner
+        await notificationService.createNotification(
+            requestedBook.owner_id,
+            'EXCHANGE_REQUEST',
+            'New Exchange Request',
+            `${senderName} wants to exchange a book with you.`,
+            result.insertId
         );
 
         await connection.commit();
@@ -73,26 +86,85 @@ const createRequest = async (requesterId, requestedBookId, offeredBookId) => {
 };
 
 const getSentRequests = async (requesterId) => {
-    const [requests] = await pool.execute(
-        `SELECT request_id, requester_id, owner_id, requested_book_id, offered_book_id, status, created_at, completed_at 
-         FROM exchange_requests 
-         WHERE requester_id = ? 
-         ORDER BY created_at DESC`,
+    const [rows] = await pool.execute(
+        `SELECT 
+            r.request_id, r.requester_id, r.owner_id, r.requested_book_id, r.offered_book_id, r.status, r.created_at, r.completed_at,
+            req_u.full_name AS requester_name, req_u.username AS requester_username, req_u.profile_picture AS requester_picture,
+            own_u.full_name AS owner_name, own_u.username AS owner_username, own_u.profile_picture AS owner_picture,
+            req_b.title AS requested_book_title, req_b.author AS requested_book_author, req_b.genre AS requested_book_genre, req_b.image_url AS requested_book_image, req_b.availability AS requested_book_availability,
+            off_b.title AS offered_book_title, off_b.author AS offered_book_author, off_b.genre AS offered_book_genre, off_b.image_url AS offered_book_image, off_b.availability AS offered_book_availability
+         FROM exchange_requests r
+         JOIN users req_u ON r.requester_id = req_u.user_id
+         JOIN users own_u ON r.owner_id = own_u.user_id
+         JOIN books req_b ON r.requested_book_id = req_b.book_id
+         JOIN books off_b ON r.offered_book_id = off_b.book_id
+         WHERE r.requester_id = ? 
+         ORDER BY r.created_at DESC`,
         [requesterId]
     );
-    return requests;
+    return rows.map(formatDetailedRequest);
 };
 
 const getReceivedRequests = async (ownerId) => {
-    const [requests] = await pool.execute(
-        `SELECT request_id, requester_id, owner_id, requested_book_id, offered_book_id, status, created_at, completed_at 
-         FROM exchange_requests 
-         WHERE owner_id = ? 
-         ORDER BY created_at DESC`,
+    const [rows] = await pool.execute(
+        `SELECT 
+            r.request_id, r.requester_id, r.owner_id, r.requested_book_id, r.offered_book_id, r.status, r.created_at, r.completed_at,
+            req_u.full_name AS requester_name, req_u.username AS requester_username, req_u.profile_picture AS requester_picture,
+            own_u.full_name AS owner_name, own_u.username AS owner_username, own_u.profile_picture AS owner_picture,
+            req_b.title AS requested_book_title, req_b.author AS requested_book_author, req_b.genre AS requested_book_genre, req_b.image_url AS requested_book_image, req_b.availability AS requested_book_availability,
+            off_b.title AS offered_book_title, off_b.author AS offered_book_author, off_b.genre AS offered_book_genre, off_b.image_url AS offered_book_image, off_b.availability AS offered_book_availability
+         FROM exchange_requests r
+         JOIN users req_u ON r.requester_id = req_u.user_id
+         JOIN users own_u ON r.owner_id = own_u.user_id
+         JOIN books req_b ON r.requested_book_id = req_b.book_id
+         JOIN books off_b ON r.offered_book_id = off_b.book_id
+         WHERE r.owner_id = ? 
+         ORDER BY r.created_at DESC`,
         [ownerId]
     );
-    return requests;
+    return rows.map(formatDetailedRequest);
 };
+
+const formatDetailedRequest = (row) => ({
+    request: {
+        request_id: row.request_id,
+        requester_id: row.requester_id,
+        owner_id: row.owner_id,
+        requested_book_id: row.requested_book_id,
+        offered_book_id: row.offered_book_id,
+        status: row.status,
+        created_at: row.created_at,
+        completed_at: row.completed_at
+    },
+    requester: {
+        user_id: row.requester_id,
+        full_name: row.requester_name,
+        username: row.requester_username,
+        profile_picture: row.requester_picture
+    },
+    owner: {
+        user_id: row.owner_id,
+        full_name: row.owner_name,
+        username: row.owner_username,
+        profile_picture: row.owner_picture
+    },
+    requested_book: {
+        book_id: row.requested_book_id,
+        title: row.requested_book_title,
+        author: row.requested_book_author,
+        genre: row.requested_book_genre,
+        image_url: row.requested_book_image,
+        availability: row.requested_book_availability
+    },
+    offered_book: {
+        book_id: row.offered_book_id,
+        title: row.offered_book_title,
+        author: row.offered_book_author,
+        genre: row.offered_book_genre,
+        image_url: row.offered_book_image,
+        availability: row.offered_book_availability
+    }
+});
 
 const getRequestById = async (requestId, userId) => {
     const [rows] = await pool.execute(
@@ -121,46 +193,7 @@ const getRequestById = async (requestId, userId) => {
         throw new Error('Unauthorized to view this request.');
     }
 
-    return {
-        request: {
-            request_id: row.request_id,
-            requester_id: row.requester_id,
-            owner_id: row.owner_id,
-            requested_book_id: row.requested_book_id,
-            offered_book_id: row.offered_book_id,
-            status: row.status,
-            created_at: row.created_at,
-            completed_at: row.completed_at
-        },
-        requester: {
-            user_id: row.requester_id,
-            full_name: row.requester_name,
-            username: row.requester_username,
-            profile_picture: row.requester_picture
-        },
-        owner: {
-            user_id: row.owner_id,
-            full_name: row.owner_name,
-            username: row.owner_username,
-            profile_picture: row.owner_picture
-        },
-        requested_book: {
-            book_id: row.requested_book_id,
-            title: row.requested_book_title,
-            author: row.requested_book_author,
-            genre: row.requested_book_genre,
-            image_url: row.requested_book_image,
-            availability: row.requested_book_availability
-        },
-        offered_book: {
-            book_id: row.offered_book_id,
-            title: row.offered_book_title,
-            author: row.offered_book_author,
-            genre: row.offered_book_genre,
-            image_url: row.offered_book_image,
-            availability: row.offered_book_availability
-        }
-    };
+    return formatDetailedRequest(row);
 };
 
 const acceptRequest = async (requestId, ownerId) => {
@@ -170,7 +203,7 @@ const acceptRequest = async (requestId, ownerId) => {
 
         // Lock request for update
         const [requests] = await connection.execute(
-            'SELECT request_id, owner_id, requested_book_id, offered_book_id, status FROM exchange_requests WHERE request_id = ? FOR UPDATE',
+            'SELECT request_id, requester_id, owner_id, requested_book_id, offered_book_id, status FROM exchange_requests WHERE request_id = ? FOR UPDATE',
             [requestId]
         );
 
@@ -223,6 +256,19 @@ const acceptRequest = async (requestId, ownerId) => {
              WHERE status = 'PENDING' AND request_id != ? 
              AND (requested_book_id IN (?, ?) OR offered_book_id IN (?, ?))`,
             [requestId, request.requested_book_id, request.offered_book_id, request.requested_book_id, request.offered_book_id]
+        );
+
+        // Fetch the sender's name
+        const [users] = await connection.execute('SELECT full_name FROM users WHERE user_id = ?', [ownerId]);
+        const senderName = users[0]?.full_name || 'Someone';
+
+        // Notify the requester
+        await notificationService.createNotification(
+            request.requester_id,
+            'EXCHANGE_ACCEPTED',
+            'Request Accepted',
+            `${senderName} accepted your exchange request!`,
+            requestId
         );
 
         await connection.commit();
@@ -323,8 +369,8 @@ const completeRequest = async (requestId, userId) => {
 
         const request = requests[0];
 
-        if (request.requester_id !== userId && request.owner_id !== userId) {
-            throw new Error('Unauthorized to complete this request.');
+        if (request.owner_id !== userId) {
+            throw new Error('Unauthorized to complete this request. Only the receiver can complete it.');
         }
 
         if (request.status !== 'ACCEPTED') {
@@ -353,10 +399,46 @@ const completeRequest = async (requestId, userId) => {
             ['COMPLETED', requestId]
         );
 
-        // Update books
+        // Swap ownership and make books available again
         await connection.execute(
-            'UPDATE books SET availability = ? WHERE book_id IN (?, ?)',
-            ['EXCHANGED', request.requested_book_id, request.offered_book_id]
+            'UPDATE books SET owner_id = ?, availability = ? WHERE book_id = ?',
+            [request.requester_id, 'AVAILABLE', request.requested_book_id]
+        );
+        
+        await connection.execute(
+            'UPDATE books SET owner_id = ?, availability = ? WHERE book_id = ?',
+            [request.owner_id, 'AVAILABLE', request.offered_book_id]
+        );
+
+        // Fetch user names for notifications
+        const [requesterRow] = await connection.execute('SELECT full_name FROM users WHERE user_id = ?', [request.requester_id]);
+        const [ownerRow] = await connection.execute('SELECT full_name FROM users WHERE user_id = ?', [request.owner_id]);
+        const requesterName = requesterRow[0]?.full_name || 'Someone';
+        const ownerName = ownerRow[0]?.full_name || 'Someone';
+
+        // Notify both parties that the exchange is complete and books have swapped
+        const notificationService = require('./notificationService'); // Ensure required
+        
+        await notificationService.createNotification(
+            request.owner_id,
+            'EXCHANGE_COMPLETED',
+            'Exchange Completed!',
+            `The exchange with ${requesterName} is complete. The new book has been added to your library!`,
+            requestId
+        );
+
+        await notificationService.createNotification(
+            request.requester_id,
+            'EXCHANGE_COMPLETED',
+            'Exchange Completed!',
+            `The exchange with ${ownerName} is complete. The new book has been added to your library!`,
+            requestId
+        );
+
+        // Award 10 points to both users for successful exchange
+        await connection.execute(
+            'UPDATE users SET points = points + 10 WHERE user_id IN (?, ?)',
+            [request.requester_id, request.owner_id]
         );
 
         await connection.commit();

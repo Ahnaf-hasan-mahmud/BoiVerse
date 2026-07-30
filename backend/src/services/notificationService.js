@@ -23,8 +23,9 @@ const createNotification = async (userId, type, title, message, referenceId) => 
         created_at: new Date()
     };
 
-    // TODO: Emit notification via Socket.IO here in the future
-    
+    // Emit notification via Socket.IO
+    const { sendToUser } = require('../socket');
+    sendToUser(userId, 'new_notification', notificationData);
     return notificationData;
 };
 

@@ -46,8 +46,10 @@ const unlikePost = async (req, res, next) => {
 const getPostLikes = async (req, res, next) => {
     try {
         const postId = req.params.postId;
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 10;
 
-        const data = await likeService.getPostLikes(postId);
+        const data = await likeService.getPostLikes(postId, page, limit);
 
         res.status(200).json({
             success: true,

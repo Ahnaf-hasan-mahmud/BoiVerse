@@ -1,5 +1,6 @@
-// app/signup/page.tsx
-// First step: email + password (with confirm). Hands off to /onboarding.
+// app/(auth)/signup/page.tsx
+// Step 1 of registration: collect email + password, then pass to /onboarding.
+// The actual API call (POST /api/auth/register) happens in onboarding/page.tsx.
 "use client";
 
 import { useEffect, useState } from "react";
@@ -11,7 +12,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SignupPage() {
   const router = useRouter();
-  const { setPendingEmail, signedIn } = useAuth();
+  const { setPendingAuth, isAuthenticated, isLoading } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,11 +23,13 @@ export default function SignupPage() {
     password?: string;
     confirm?: string;
   }>({});
-  const [submitting, setSubmitting] = useState(false);
 
+  // Redirect if already authenticated.
   useEffect(() => {
-    if (signedIn) router.replace("/app/profile");
-  }, [signedIn, router]);
+    if (!isLoading && isAuthenticated) {
+      router.replace("/app/profile");
+    }
+  }, [isAuthenticated, isLoading, router]);
 
   function validate() {
     const e: typeof errors = {};
@@ -34,13 +37,11 @@ export default function SignupPage() {
     else if (!EMAIL_RE.test(email)) e.email = "Enter a valid email address.";
 
     if (!password) e.password = "Password is required.";
-    else if (password.length < 8)
-      e.password = "Use at least 8 characters.";
+    else if (password.length < 8) e.password = "Use at least 8 characters.";
     else if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password))
       e.password = "Mix letters and numbers for a stronger password.";
 
-    if (confirm !== password)
-      e.confirm = "Passwords don’t match.";
+    if (confirm !== password) e.confirm = "Passwords don't match.";
     return e;
   }
 
@@ -49,9 +50,18 @@ export default function SignupPage() {
     const e = validate();
     setErrors(e);
     if (Object.keys(e).length) return;
-    setSubmitting(true);
-    setPendingEmail(email.trim());
+
+    // Hand off to onboarding, which calls POST /api/auth/register.
+    setPendingAuth(email.trim().toLowerCase(), password);
     router.push("/onboarding");
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Spinner />
+      </div>
+    );
   }
 
   return (
@@ -60,18 +70,14 @@ export default function SignupPage() {
         Create your account
       </h1>
       <p className="mt-2 t-body text-[color:var(--color-text-secondary)]">
-        One quiet step to start your shelf. You’ll add your profile next.
+        One quiet step to start your shelf. You&apos;ll add your profile next.
       </p>
 
       <form onSubmit={onSubmit} noValidate className="mt-7 space-y-6">
         {/* Email */}
-        <Field
-          label="Email"
-          htmlFor="email"
-          error={errors.email}
-        >
+        <Field label="Email" htmlFor="signup-email" error={errors.email}>
           <input
-            id="email"
+            id="signup-email"
             type="email"
             autoComplete="email"
             value={email}
@@ -83,10 +89,14 @@ export default function SignupPage() {
         </Field>
 
         {/* Password */}
-        <Field label="Password" htmlFor="password" error={errors.password}>
+        <Field
+          label="Password"
+          htmlFor="signup-password"
+          error={errors.password}
+        >
           <div className="relative">
             <input
-              id="password"
+              id="signup-password"
               type={show ? "text" : "password"}
               autoComplete="new-password"
               value={password}
@@ -110,12 +120,12 @@ export default function SignupPage() {
         {/* Confirm */}
         <Field
           label="Confirm password"
-          htmlFor="confirm"
+          htmlFor="signup-confirm"
           error={errors.confirm}
         >
           <div className="relative">
             <input
-              id="confirm"
+              id="signup-confirm"
               type={show ? "text" : "password"}
               autoComplete="new-password"
               value={confirm}
@@ -136,12 +146,8 @@ export default function SignupPage() {
           </div>
         </Field>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="btn btn-primary w-full !py-3"
-        >
-          {submitting ? "Setting things up…" : "Continue"}
+        <button type="submit" className="btn btn-primary w-full !py-3">
+          Continue
         </button>
 
         <p className="text-center t-small text-[color:var(--color-text-secondary)]">
@@ -158,17 +164,17 @@ export default function SignupPage() {
   );
 }
 
+// ─── Sub-components ──────────────────────────────────────────────────────────
+
 function Field({
   label,
   htmlFor,
   error,
-  right,
   children,
 }: {
   label: string;
   htmlFor: string;
   error?: string;
-  right?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -180,7 +186,6 @@ function Field({
         >
           {label}
         </label>
-        {right}
       </div>
       {children}
       {error && (
@@ -189,6 +194,21 @@ function Field({
         </p>
       )}
     </div>
+  );
+}
+
+function Spinner() {
+  return (
+    <svg
+      className="animate-spin h-6 w-6 text-[color:var(--color-primary)]"
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      aria-label="Loading"
+    >
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+    </svg>
   );
 }
 

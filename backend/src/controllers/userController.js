@@ -73,8 +73,23 @@ const updateProfile = async (req, res, next) => {
     }
 };
 
+const getTopContributors = async (req, res, next) => {
+    try {
+        const users = await userService.getTopContributors(5);
+
+        res.status(200).json({
+            success: true,
+            message: 'Top contributors retrieved successfully.',
+            data: { users }
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
     getMyProfile,
     getPublicProfile,
-    updateProfile
+    updateProfile,
+    getTopContributors
 };

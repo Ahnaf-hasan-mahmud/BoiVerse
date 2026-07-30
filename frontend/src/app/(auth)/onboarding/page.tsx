@@ -1,27 +1,34 @@
-// app/onboarding/page.tsx
-// Two-step wizard:
-//   1. Avatar + Full Name + Username
-//   2. Thana + Bio
-// On finish, calls completeOnboarding(...) and routes to /app/profile.
+// app/(auth)/onboarding/page.tsx
+// Step 2 of registration: collect full_name, username, location, bio, optional avatar.
+// On "Finish setup", calls POST /api/auth/register, then PUT /api/users/profile
+// for the extra profile fields, then signs the user in automatically.
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/authStore";
-import { CHATTOGRAM_THANAS, Thana } from "@/lib/thanas";
+import type { ApiLoginUser } from "@/lib/authStore";
+import { CHATTOGRAM_THANAS } from "@/lib/thanas";
+import type { Thana } from "@/lib/thanas";
+import { apiFetch } from "@/lib/api";
 import DefaultAvatar from "@/components/profile/Avatar";
 
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 const MAX_BIO = 280;
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { pendingEmail, completeOnboarding } = useAuth();
+  const { pendingEmail, pendingPassword, isAuthenticated, isLoading, signIn } =
+    useAuth();
 
   const [step, setStep] = useState<0 | 1>(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Step 1 fields
-  const [avatar, setAvatar] = useState<string | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
 
@@ -31,12 +38,19 @@ export default function OnboardingPage() {
 
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  // Bounce to /signup if no email was set.
+  // Guard: bounce back to /signup if no credentials are pending.
   useEffect(() => {
-    if (pendingEmail === null) {
+    if (!isLoading && !pendingEmail) {
       router.replace("/signup");
     }
-  }, [pendingEmail, router]);
+  }, [isLoading, pendingEmail, router]);
+
+  // Guard: if already authenticated, redirect to app.
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      router.replace("/app/profile");
+    }
+  }, [isLoading, isAuthenticated, router]);
 
   function pickAvatar() {
     fileRef.current?.click();
@@ -45,13 +59,14 @@ export default function OnboardingPage() {
   function onAvatarFile(ev: React.ChangeEvent<HTMLInputElement>) {
     const f = ev.target.files?.[0];
     if (!f) return;
+    setAvatarFile(f);
     const reader = new FileReader();
-    reader.onload = () => setAvatar(reader.result as string);
+    reader.onload = () => setAvatarPreview(reader.result as string);
     reader.readAsDataURL(f);
   }
 
   function validateStep1(): string | null {
-    if (!fullName.trim()) return "Please enter your name.";
+    if (!fullName.trim()) return "Please enter your full name.";
     if (fullName.trim().length < 2) return "Name is a bit too short.";
     const u = username.trim().toLowerCase();
     if (!u) return "Pick a username.";
@@ -61,25 +76,82 @@ export default function OnboardingPage() {
   }
 
   function next() {
+    setError(null);
     const err = validateStep1();
     if (err) {
-      alert(err);
+      setError(err);
       return;
     }
     setStep(1);
   }
 
-  function finish() {
-    if (!fullName.trim()) return;
+  async function finish() {
+    if (submitting) return;
+    setError(null);
+    setSubmitting(true);
+
     const u = username.trim().toLowerCase();
-    completeOnboarding({
-      avatar: avatar ?? "",
-      fullName: fullName.trim(),
-      username: u,
-      thana,
-      bio: bio.trim(),
-    });
-    router.push("/app/profile");
+
+    try {
+      // ── 1. Register the user ────────────────────────────────────────────
+      const { ok, body: regBody } = await apiFetch("/api/auth/register", {
+        method: "POST",
+        json: {
+          email: pendingEmail,
+          password: pendingPassword,
+          full_name: fullName.trim(),
+          username: u,
+        },
+      });
+
+      if (!ok) {
+        // Surface backend validation errors to the user.
+        const msg =
+          Array.isArray(regBody.error) && regBody.error.length > 0
+            ? regBody.error[0].msg
+            : regBody.message || "Registration failed.";
+        throw new Error(msg);
+      }
+
+      const { token, user } = regBody.data as {
+        token: string;
+        user: ApiLoginUser;
+      };
+
+      // ── 2. Sign in first so apiFetch gets the token ────────────────────
+      signIn(token, user);
+
+      // ── 3. Optionally update location, bio, and avatar ─────────────────
+      try {
+        const formData = new FormData();
+        formData.append("location", thana);
+        if (bio.trim()) formData.append("bio", bio.trim());
+        if (avatarFile) formData.append("profile_picture", avatarFile);
+
+        await apiFetch("/api/users/profile", {
+          method: "PUT",
+          body: formData,
+        });
+      } catch {
+        // non-fatal
+      }
+
+      // ── 4. Navigate ─────────────────────────────────────────────────────
+      router.push("/app/profile");
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : "Something went wrong.";
+      setError(message);
+      setSubmitting(false);
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Spinner />
+      </div>
+    );
   }
 
   return (
@@ -106,11 +178,11 @@ export default function OnboardingPage() {
           {/* Avatar */}
           <div className="mt-7 flex items-center gap-5">
             <div className="h-20 w-20 rounded-full border-4 border-[color:var(--color-background)] bg-[color:var(--color-secondary)] overflow-hidden shadow-[var(--shadow-soft)]">
-              {avatar ? (
+              {avatarPreview ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={avatar}
-                  alt="Your avatar"
+                  src={avatarPreview}
+                  alt="Your avatar preview"
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -131,25 +203,26 @@ export default function OnboardingPage() {
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/jpg,image/webp"
                 onChange={onAvatarFile}
                 className="hidden"
               />
             </div>
           </div>
 
-          {/* Name + username */}
+          {/* Full name + username */}
           <div className="mt-7 space-y-5">
             <div>
               <label
-                htmlFor="fullName"
+                htmlFor="onboarding-fullName"
                 className="t-small font-medium text-[color:var(--color-text-primary)] block mb-1.5"
               >
                 Full name
               </label>
               <input
-                id="fullName"
+                id="onboarding-fullName"
                 type="text"
+                autoComplete="name"
                 value={fullName}
                 onChange={(ev) => setFullName(ev.target.value)}
                 placeholder="e.g. Tahmid Rahman"
@@ -159,7 +232,7 @@ export default function OnboardingPage() {
 
             <div>
               <label
-                htmlFor="username"
+                htmlFor="onboarding-username"
                 className="t-small font-medium text-[color:var(--color-text-primary)] block mb-1.5"
               >
                 Username
@@ -169,11 +242,14 @@ export default function OnboardingPage() {
                   @
                 </span>
                 <input
-                  id="username"
+                  id="onboarding-username"
                   type="text"
+                  autoComplete="username"
                   value={username}
                   onChange={(ev) =>
-                    setUsername(ev.target.value.toLowerCase().replace(/\s+/g, ""))
+                    setUsername(
+                      ev.target.value.toLowerCase().replace(/\s+/g, "")
+                    )
                   }
                   placeholder="tahmid"
                   className="input pl-8"
@@ -185,6 +261,12 @@ export default function OnboardingPage() {
               </p>
             </div>
           </div>
+
+          {error && (
+            <p className="mt-4 t-small text-red-600" role="alert">
+              {error}
+            </p>
+          )}
 
           <div className="mt-8 flex justify-end">
             <button
@@ -208,13 +290,13 @@ export default function OnboardingPage() {
           <div className="mt-7 space-y-5">
             <div>
               <label
-                htmlFor="thana"
+                htmlFor="onboarding-thana"
                 className="t-small font-medium text-[color:var(--color-text-primary)] block mb-1.5"
               >
                 Thana
               </label>
               <select
-                id="thana"
+                id="onboarding-thana"
                 value={thana}
                 onChange={(ev) => setThana(ev.target.value as Thana)}
                 className="input"
@@ -226,14 +308,14 @@ export default function OnboardingPage() {
                 ))}
               </select>
               <p className="mt-1 t-small text-[color:var(--color-text-secondary)]">
-                Only locations in Chattogram are allowed.
+                Only locations in Chattogram are supported.
               </p>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label
-                  htmlFor="bio"
+                  htmlFor="onboarding-bio"
                   className="t-small font-medium text-[color:var(--color-text-primary)]"
                 >
                   Short bio
@@ -243,7 +325,7 @@ export default function OnboardingPage() {
                 </span>
               </div>
               <textarea
-                id="bio"
+                id="onboarding-bio"
                 value={bio}
                 onChange={(ev) => setBio(ev.target.value.slice(0, MAX_BIO))}
                 rows={4}
@@ -253,10 +335,17 @@ export default function OnboardingPage() {
             </div>
           </div>
 
+          {error && (
+            <p className="mt-4 t-small text-red-600" role="alert">
+              {error}
+            </p>
+          )}
+
           <div className="mt-8 flex justify-between">
             <button
               type="button"
-              onClick={() => setStep(0)}
+              onClick={() => { setError(null); setStep(0); }}
+              disabled={submitting}
               className="btn btn-ghost !py-2.5 !px-5"
             >
               Back
@@ -264,9 +353,10 @@ export default function OnboardingPage() {
             <button
               type="button"
               onClick={finish}
+              disabled={submitting}
               className="btn btn-primary !py-2.5 !px-6"
             >
-              Finish setup
+              {submitting ? "Creating account…" : "Finish setup"}
             </button>
           </div>
         </>
@@ -274,6 +364,8 @@ export default function OnboardingPage() {
     </section>
   );
 }
+
+// ─── Sub-components ───────────────────────────────────────────────────────────
 
 function Dot({ active }: { active: boolean }) {
   return (
@@ -286,5 +378,20 @@ function Dot({ active }: { active: boolean }) {
       }
       aria-hidden
     />
+  );
+}
+
+function Spinner() {
+  return (
+    <svg
+      className="animate-spin h-6 w-6 text-[color:var(--color-primary)]"
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+      aria-label="Loading"
+    >
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+    </svg>
   );
 }

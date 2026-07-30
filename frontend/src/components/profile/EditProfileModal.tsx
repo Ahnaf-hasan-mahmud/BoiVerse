@@ -4,14 +4,22 @@ import { useEffect, useRef, useState } from "react";
 import Modal from "./Modal";
 import DefaultAvatar from "./Avatar";
 import { CHATTOGRAM_THANAS } from "@/lib/thanas";
+import type { Thana } from "@/lib/thanas";
 import type { AuthUser } from "@/lib/authStore";
+import { apiFetch } from "@/lib/api";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+function getAvatarUrl(picture: string | null): string {
+  if (!picture) return "";
+  if (picture.startsWith("http") || picture.startsWith("data:")) return picture;
+  return `${API_BASE}/uploads/profile/${picture}`;
+}
 
 /**
  * Edit Profile modal.
- * Mirrors the spec's "complete your profile after first login" fields.
- *
- * The component is purely UI — the parent owns the user state and
- * receives the updated payload via onSave.
+ * Submits to PUT /api/users/profile via apiFetch.
+ * Calls onSave() (no arguments) after success so the parent can refreshProfile().
  */
 export default function EditProfileModal({
   open,
@@ -22,56 +30,78 @@ export default function EditProfileModal({
   open: boolean;
   user: AuthUser;
   onClose: () => void;
-  onSave: (patch: Partial<Omit<AuthUser, "library">>) => void;
+  onSave: () => void;
 }) {
-  const [avatar, setAvatar] = useState<string>(user.avatar);
-  const [fullName, setFullName] = useState(user.fullName);
-  const [username, setUsername] = useState(user.username);
-  const [bio, setBio] = useState(user.bio);
-  const [thana, setThana] = useState(user.thana);
+  const [avatarPreview, setAvatarPreview] = useState<string>("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [fullName, setFullName] = useState(user.full_name);
+  const [bio, setBio] = useState(user.bio ?? "");
+  const [thana, setThana] = useState<Thana | string>(user.location ?? "Pahartali");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   // Reset form whenever the modal opens.
   useEffect(() => {
     if (open) {
-      setAvatar(user.avatar);
-      setFullName(user.fullName);
-      setUsername(user.username);
-      setBio(user.bio);
-      setThana(user.thana);
+      setAvatarPreview(getAvatarUrl(user.profile_picture));
+      setAvatarFile(null);
+      setFullName(user.full_name);
+      setBio(user.bio ?? "");
+      setThana(user.location ?? "Pahartali");
       setErrors({});
+      setSubmitting(false);
     }
   }, [open, user]);
 
   const handleFile = (file: File | null) => {
     if (!file) return;
+    setAvatarFile(file);
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === "string") setAvatar(reader.result);
+      if (typeof reader.result === "string") setAvatarPreview(reader.result);
     };
     reader.readAsDataURL(file);
   };
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const next: Record<string, string> = {};
     if (!fullName.trim()) next.fullName = "Please enter your full name.";
-    if (!/^[a-zA-Z0-9_.]{3,20}$/.test(username))
-      next.username =
-        "3–20 characters, letters, numbers, underscore or dot only.";
     if (bio.length > 280) next.bio = "Bio must be 280 characters or fewer.";
     setErrors(next);
     if (Object.keys(next).length) return;
 
-    onSave({
-      avatar,
-      fullName: fullName.trim(),
-      username: username.trim(),
-      bio: bio.trim(),
-      thana,
-    });
-    onClose();
+    setSubmitting(true);
+
+    try {
+      // Build a multipart/form-data body so the backend's multer can handle the file.
+      const formData = new FormData();
+      formData.append("full_name", fullName.trim());
+      formData.append("bio", bio.trim());
+      formData.append("location", thana as string);
+      if (avatarFile) {
+        formData.append("profile_picture", avatarFile);
+      }
+
+      const { ok, body } = await apiFetch("/api/users/profile", {
+        method: "PUT",
+        body: formData,
+        // Do NOT set Content-Type — the browser sets it with the correct boundary for FormData.
+      });
+
+      if (!ok) {
+        setErrors({ form: body.message || "Failed to save profile." });
+        return;
+      }
+
+      onSave();
+      onClose();
+    } catch {
+      setErrors({ form: "Unable to reach the server." });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -84,6 +114,7 @@ export default function EditProfileModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={submitting}
             className="btn btn-secondary"
           >
             Cancel
@@ -91,9 +122,10 @@ export default function EditProfileModal({
           <button
             type="button"
             onClick={(e) => submit(e as unknown as React.FormEvent)}
+            disabled={submitting}
             className="btn btn-primary"
           >
-            Save changes
+            {submitting ? "Saving…" : "Save changes"}
           </button>
         </>
       }
@@ -102,10 +134,10 @@ export default function EditProfileModal({
         {/* Avatar */}
         <div className="flex items-center gap-5">
           <div className="h-24 w-24 overflow-hidden rounded-full border border-[color:var(--color-card)] bg-[color:var(--color-secondary)] shrink-0">
-            {avatar ? (
+            {avatarPreview ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={avatar}
+                src={avatarPreview}
                 alt="Avatar preview"
                 className="h-full w-full object-cover"
               />
@@ -117,7 +149,7 @@ export default function EditProfileModal({
             <input
               ref={fileRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/jpg,image/webp"
               hidden
               onChange={(e) => handleFile(e.target.files?.[0] ?? null)}
             />
@@ -128,17 +160,20 @@ export default function EditProfileModal({
             >
               Upload photo
             </button>
-            {avatar && (
+            {avatarPreview && (
               <button
                 type="button"
-                onClick={() => setAvatar("")}
+                onClick={() => {
+                  setAvatarPreview("");
+                  setAvatarFile(null);
+                }}
                 className="ml-2 t-small text-[color:var(--color-text-secondary)] hover:text-red-600 transition-colors"
               >
                 Remove
               </button>
             )}
             <p className="t-small mt-2 text-[color:var(--color-text-secondary)]">
-              JPG or PNG, square works best.
+              JPG, PNG or WEBP, max 5 MB. Square works best.
             </p>
           </div>
         </div>
@@ -158,32 +193,6 @@ export default function EditProfileModal({
           }
         />
 
-        {/* Username */}
-        <Field
-          label="Username"
-          hint="This is your @handle — readers will find you by it."
-          error={errors.username}
-          input={
-            <div
-              className={`flex items-center rounded-xl border bg-[color:var(--color-background)] focus-within:ring-2 focus-within:ring-[color:var(--color-accent)]/60 focus-within:border-transparent ${
-                errors.username
-                  ? "border-red-400"
-                  : "border-[color:var(--color-card)]"
-              }`}
-            >
-              <span className="pl-3 text-[color:var(--color-text-secondary)] t-body">
-                @
-              </span>
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="flex-1 px-2 py-3 t-body bg-transparent focus:outline-none"
-              />
-            </div>
-          }
-        />
-
         {/* Email (read-only) */}
         <Field
           label="Email"
@@ -198,16 +207,14 @@ export default function EditProfileModal({
           }
         />
 
-        {/* Thana */}
+        {/* Thana / Location */}
         <Field
           label="Nearest thana"
           hint="Used to connect you with readers nearby in Chattogram."
           input={
             <select
               value={thana}
-              onChange={(e) =>
-                setThana(e.target.value as AuthUser["thana"])
-              }
+              onChange={(e) => setThana(e.target.value as Thana)}
               className={inputCls(false) + " appearance-none"}
             >
               {CHATTOGRAM_THANAS.map((t) => (
@@ -229,16 +236,24 @@ export default function EditProfileModal({
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               rows={4}
-              maxLength={320}
+              maxLength={280}
               placeholder="Tell other readers a little about yourself."
               className={inputCls(!!errors.bio) + " resize-none"}
             />
           }
         />
+
+        {errors.form && (
+          <p className="t-small text-red-600" role="alert">
+            {errors.form}
+          </p>
+        )}
       </form>
     </Modal>
   );
 }
+
+// ─── Sub-components ───────────────────────────────────────────────────────────
 
 function Field({
   label,
@@ -270,8 +285,6 @@ function Field({
 
 function inputCls(invalid: boolean) {
   return `w-full rounded-xl border bg-[color:var(--color-background)] px-4 py-3 t-body text-[color:var(--color-text-primary)] placeholder:text-[color:var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[color:var(--color-accent)]/60 focus:border-transparent ${
-    invalid
-      ? "border-red-400"
-      : "border-[color:var(--color-card)]"
+    invalid ? "border-red-400" : "border-[color:var(--color-card)]"
   }`;
 }

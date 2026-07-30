@@ -33,8 +33,7 @@ export default function Navbar() {
         className="mx-auto flex max-w-7xl items-center justify-between px-5 sm:px-8 py-4"
         aria-label="Primary"
       >
-        {/* Left: Logo */}
-        <Logo size={38} color="var(--color-primary)" />
+        <Logo size={56} color="var(--color-primary)" />
 
         {/* Center: Nav links (desktop) */}
         <ul className="hidden md:flex items-center gap-10">

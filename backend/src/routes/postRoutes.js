@@ -3,14 +3,12 @@ const {
     createPost,
     getPosts,
     getPostById,
-    updatePost,
     deletePost
 } = require('../controllers/postController');
 const { authenticate } = require('../middleware/authMiddleware');
 const postUploadMiddleware = require('../middleware/postUploadMiddleware');
 const {
     validateCreatePost,
-    validateUpdatePost,
     validatePostId
 } = require('../middleware/postValidation');
 
@@ -24,7 +22,7 @@ router.get('/:id', validatePostId, getPostById);
 router.use(authenticate);
 
 router.post('/', postUploadMiddleware, validateCreatePost, createPost);
-router.put('/:id', validatePostId, postUploadMiddleware, validateUpdatePost, updatePost);
+
 router.delete('/:id', validatePostId, deletePost);
 
 module.exports = router;
