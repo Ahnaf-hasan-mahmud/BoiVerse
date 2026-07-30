@@ -25,8 +25,7 @@ const registerUser = async (userData) => {
     );
 
     const user_id = result.insertId;
-    const role = 'user'; // Assuming a default role of user
-    const token = generateToken(user_id, role);
+    const token = generateToken(user_id);
 
     return {
         token,
@@ -35,8 +34,7 @@ const registerUser = async (userData) => {
             full_name,
             username,
             email,
-            profile_picture: null,
-            role
+            profile_picture: null
         }
     };
 };
@@ -46,7 +44,7 @@ const loginUser = async (email, password) => {
 
     // Find user by email
     const [users] = await pool.execute(
-        'SELECT user_id, full_name, username, email, password, profile_picture, role FROM users WHERE email = ?',
+        'SELECT user_id, full_name, username, email, password, profile_picture FROM users WHERE email = ?',
         [email]
     );
 
@@ -62,7 +60,7 @@ const loginUser = async (email, password) => {
         throw new Error('Invalid email or password.');
     }
 
-    const token = generateToken(user.user_id, user.role);
+    const token = generateToken(user.user_id);
 
     return {
         token,
@@ -71,15 +69,14 @@ const loginUser = async (email, password) => {
             full_name: user.full_name,
             username: user.username,
             email: user.email,
-            profile_picture: user.profile_picture,
-            role: user.role
+            profile_picture: user.profile_picture
         }
     };
 };
 
 const getUserProfile = async (userId) => {
     const [users] = await pool.execute(
-        'SELECT user_id, full_name, username, email, location, profile_picture, bio, points, role, status, created_at FROM users WHERE user_id = ?',
+        'SELECT user_id, full_name, username, email, location, profile_picture, bio, points, created_at FROM users WHERE user_id = ?',
         [userId]
     );
 

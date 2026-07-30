@@ -13,7 +13,7 @@ async function checkSchema() {
     rows.forEach(r => console.log(r.Field, r.Type, r.Default));
     
     // Check what actual values are stored
-    const [users] = await conn.query('SELECT user_id, role, status FROM users LIMIT 3');
+    const [users] = await conn.query('SELECT user_id FROM users LIMIT 3');
     console.log('\nActual stored values:');
     users.forEach(u => console.log(u));
     

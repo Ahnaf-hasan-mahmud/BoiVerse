@@ -15,11 +15,10 @@ import { apiFetch } from "@/lib/api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
-type Tab = "about" | "library" | "activity";
+type Tab = "about" | "library";
 const TAB_LABELS: { key: Tab; label: string }[] = [
   { key: "about", label: "About" },
   { key: "library", label: "Library" },
-  { key: "activity", label: "Activity" },
 ];
 
 function formatJoined(iso: string) {
@@ -250,8 +249,6 @@ export default function ProfilePage() {
             onRetry={fetchMyBooks}
           />
         )}
-
-        {tab === "activity" && <ActivityTab joinedAt={user.created_at} />}
       </section>
 
       {/* ===== Modals & toast ===== */}
@@ -398,24 +395,5 @@ function EmptyLibrary({ onAdd }: { onAdd: () => void }) {
       </p>
       <button type="button" onClick={onAdd} className="btn btn-primary mt-5">Add your first book</button>
     </div>
-  );
-}
-
-function ActivityTab({ joinedAt }: { joinedAt: string }) {
-  const items = [
-    { title: "Joined BoiVerse", when: formatJoined(joinedAt), icon: "★" },
-  ];
-  return (
-    <ol className="paper-card p-6 sm:p-8">
-      {items.map((it, i) => (
-        <li key={i} className="flex gap-4 py-3 first:pt-0 last:pb-0 border-b last:border-b-0 border-[color:var(--color-card)]">
-          <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color:var(--color-secondary)] font-display text-base text-[color:var(--color-primary)]">{it.icon}</span>
-          <div className="flex-1">
-            <p className="t-nav text-[color:var(--color-primary)]">{it.title}</p>
-            <p className="t-small text-[color:var(--color-text-secondary)]">{it.when}</p>
-          </div>
-        </li>
-      ))}
-    </ol>
   );
 }

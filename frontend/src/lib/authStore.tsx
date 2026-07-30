@@ -38,8 +38,6 @@ export type AuthUser = {
   location: string | null;
   bio: string | null;
   points: number;
-  role: string;
-  status: string;
   created_at: string;
 };
 
@@ -50,7 +48,6 @@ export type ApiLoginUser = {
   username: string;
   email: string;
   profile_picture: string | null;
-  role: string;
 };
 
 type AuthState = {
@@ -158,11 +155,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         username: apiUser.username,
         email: apiUser.email,
         profile_picture: apiUser.profile_picture ?? null,
-        role: apiUser.role ?? "user",
         location: null,
         bio: null,
         points: 0,
-        status: "ACTIVE",
         created_at: new Date().toISOString(),
       },
     }));

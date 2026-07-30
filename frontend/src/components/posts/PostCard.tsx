@@ -59,6 +59,35 @@ export default function PostCard({
     return () => { isMounted = false; };
   }, [post.post_id, user]);
 
+  // Listen for real-time post updates (like count, comment count)
+  useEffect(() => {
+    let mounted = true;
+    let handlePostUpdated: any = null;
+    let currentSocket: any = null;
+
+    import("@/lib/socket").then(({ getSocket }) => {
+      const socket = getSocket();
+      if (!socket || !mounted) return;
+      currentSocket = socket;
+
+      handlePostUpdated = (data: any) => {
+        if (data.post_id === post.post_id) {
+          if (data.like_count !== undefined) setLikeCount(Number(data.like_count));
+          if (data.comment_count !== undefined) setCommentCount(Number(data.comment_count));
+        }
+      };
+
+      socket.on("post_updated", handlePostUpdated);
+    });
+
+    return () => {
+      mounted = false;
+      if (currentSocket && handlePostUpdated) {
+        currentSocket.off("post_updated", handlePostUpdated);
+      }
+    };
+  }, [post.post_id]);
+
   const handleToggleLike = async () => {
     if (!user) return;
     

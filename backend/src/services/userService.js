@@ -4,7 +4,7 @@ const fs = require('fs');
 
 const getMyProfile = async (userId) => {
     const [users] = await pool.execute(
-        `SELECT user_id, full_name, username, email, location, profile_picture, bio, points, role, status, created_at 
+        `SELECT user_id, full_name, username, email, location, profile_picture, bio, points, created_at 
          FROM users 
          WHERE user_id = ?`,
         [userId]
@@ -86,8 +86,20 @@ const updateProfile = async (userId, updateData, newProfilePicture) => {
     await pool.execute(query, params);
 };
 
+const getTopContributors = async (limit = 5) => {
+    const limitNum = parseInt(limit, 10) || 5;
+    const [users] = await pool.execute(
+        `SELECT user_id, full_name, username, profile_picture, points 
+         FROM users 
+         ORDER BY points DESC 
+         LIMIT ${limitNum}`
+    );
+    return users;
+};
+
 module.exports = {
     getMyProfile,
     getPublicProfile,
-    updateProfile
+    updateProfile,
+    getTopContributors
 };

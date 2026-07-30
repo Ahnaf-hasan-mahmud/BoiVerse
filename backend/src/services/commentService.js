@@ -15,8 +15,8 @@ const createComment = async (userId, postId, content) => {
     const postOwnerId = posts[0].post_owner_id;
 
     const [result] = await pool.execute(
-        `INSERT INTO comments (post_id, user_id, content, created_at, updated_at) 
-         VALUES (?, ?, ?, NOW(), NOW())`,
+        `INSERT INTO comments (post_id, user_id, content, created_at) 
+         VALUES (?, ?, ?, NOW())`,
         [postId, userId, content]
     );
 
@@ -24,8 +24,8 @@ const createComment = async (userId, postId, content) => {
     const [users] = await pool.execute('SELECT full_name FROM users WHERE user_id = ?', [userId]);
     const senderName = users[0]?.full_name || 'Someone';
 
-    // For testing purposes, allow self-notification
-    // if (postOwnerId !== userId) {
+    // Prevent users from being notified of their own comments
+    if (postOwnerId !== userId) {
         await notificationService.createNotification(
             postOwnerId,
             'POST_COMMENT',
@@ -33,7 +33,15 @@ const createComment = async (userId, postId, content) => {
             `${senderName} commented on your post.`,
             postId
         );
-    // }
+    }
+
+    // Broadcast updated comment count
+    const [[{ comment_count }]] = await pool.execute(
+        'SELECT COUNT(*) AS comment_count FROM comments WHERE post_id = ?',
+        [postId]
+    );
+    const { broadcast } = require('../socket');
+    broadcast('post_updated', { post_id: postId, comment_count });
 
     return result.insertId;
 };
@@ -53,7 +61,7 @@ const getCommentsByPostId = async (postId, page = 1, limit = 10) => {
 
     const [rows] = await pool.execute(
         `SELECT 
-            c.comment_id, c.content, c.created_at, c.updated_at,
+            c.comment_id, c.content, c.created_at,
             u.user_id, u.full_name, u.username, u.profile_picture
          FROM comments c
          JOIN users u ON c.user_id = u.user_id
@@ -67,7 +75,6 @@ const getCommentsByPostId = async (postId, page = 1, limit = 10) => {
         comment_id: row.comment_id,
         content: row.content,
         created_at: row.created_at,
-        updated_at: row.updated_at,
         author: {
             user_id: row.user_id,
             full_name: row.full_name,
@@ -79,29 +86,11 @@ const getCommentsByPostId = async (postId, page = 1, limit = 10) => {
     return formattedRows;
 };
 
-const updateComment = async (commentId, userId, content) => {
-    const [comments] = await pool.execute(
-        'SELECT user_id FROM comments WHERE comment_id = ?',
-        [commentId]
-    );
 
-    if (comments.length === 0) {
-        throw new Error('Comment not found.');
-    }
-
-    if (comments[0].user_id !== userId) {
-        throw new Error('Unauthorized to update this comment.');
-    }
-
-    await pool.execute(
-        'UPDATE comments SET content = ?, updated_at = NOW() WHERE comment_id = ?',
-        [content, commentId]
-    );
-};
 
 const deleteComment = async (commentId, userId) => {
     const [comments] = await pool.execute(
-        'SELECT user_id FROM comments WHERE comment_id = ?',
+        'SELECT user_id, post_id FROM comments WHERE comment_id = ?',
         [commentId]
     );
 
@@ -117,11 +106,18 @@ const deleteComment = async (commentId, userId) => {
         'DELETE FROM comments WHERE comment_id = ?',
         [commentId]
     );
+
+    const postId = comments[0].post_id;
+    const [[{ comment_count }]] = await pool.execute(
+        'SELECT COUNT(*) AS comment_count FROM comments WHERE post_id = ?',
+        [postId]
+    );
+    const { broadcast } = require('../socket');
+    broadcast('post_updated', { post_id: postId, comment_count });
 };
 
 module.exports = {
     createComment,
     getCommentsByPostId,
-    updateComment,
     deleteComment
 };

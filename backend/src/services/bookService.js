@@ -53,7 +53,7 @@ const getBookById = async (bookId) => {
 
 const getMyBooks = async (ownerId) => {
     const [books] = await pool.execute(
-        `SELECT book_id, title, author, genre, description, book_condition, availability, image_url, created_at 
+        `SELECT book_id, owner_id, title, author, genre, description, book_condition, availability, image_url, created_at 
          FROM books 
          WHERE owner_id = ? AND is_archived = false
          ORDER BY created_at DESC`,

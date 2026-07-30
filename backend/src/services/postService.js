@@ -4,8 +4,8 @@ const fs = require('fs');
 
 const createPost = async (userId, content, imageUrl) => {
     const [result] = await pool.execute(
-        `INSERT INTO posts (user_id, content, image_url, created_at, updated_at) 
-         VALUES (?, ?, ?, NOW(), NOW())`,
+        `INSERT INTO posts (user_id, content, image_url, created_at) 
+         VALUES (?, ?, ?, NOW())`,
         [userId, content || null, imageUrl || null]
     );
 
@@ -23,7 +23,7 @@ const getFeed = async (page = 1, limit = 10, filters = {}) => {
 
     let query = `
         SELECT 
-            p.post_id, p.content, p.image_url, p.created_at, p.updated_at,
+            p.post_id, p.content, p.image_url, p.created_at,
             u.user_id, u.full_name, u.username, u.profile_picture,
             (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.post_id) AS comment_count,
             (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.post_id) AS like_count
@@ -81,7 +81,6 @@ const getFeed = async (page = 1, limit = 10, filters = {}) => {
         content: row.content,
         image_url: row.image_url,
         created_at: row.created_at,
-        updated_at: row.updated_at,
         comment_count: row.comment_count,
         like_count: row.like_count,
         author: {
@@ -106,7 +105,7 @@ const getFeed = async (page = 1, limit = 10, filters = {}) => {
 const getPostById = async (postId) => {
     const [rows] = await pool.execute(
         `SELECT 
-            p.post_id, p.content, p.image_url, p.created_at, p.updated_at,
+            p.post_id, p.content, p.image_url, p.created_at,
             u.user_id, u.full_name, u.username, u.profile_picture,
             (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.post_id) AS comment_count,
             (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.post_id) AS like_count
@@ -127,7 +126,6 @@ const getPostById = async (postId) => {
         content: row.content,
         image_url: row.image_url,
         created_at: row.created_at,
-        updated_at: row.updated_at,
         comment_count: row.comment_count,
         like_count: row.like_count,
         author: {
@@ -139,56 +137,7 @@ const getPostById = async (postId) => {
     };
 };
 
-const updatePost = async (postId, userId, content, newImageUrl) => {
-    const [posts] = await pool.execute(
-        'SELECT user_id, content, image_url FROM posts WHERE post_id = ?',
-        [postId]
-    );
 
-    if (posts.length === 0) {
-        throw new Error('Post not found.');
-    }
-
-    const post = posts[0];
-
-    if (post.user_id !== userId) {
-        throw new Error('Unauthorized to update this post.');
-    }
-
-    let query = 'UPDATE posts SET updated_at = NOW()';
-    const params = [];
-
-    if (content !== undefined) {
-        query += ', content = ?';
-        params.push(content || null);
-    }
-
-    if (newImageUrl) {
-        query += ', image_url = ?';
-        params.push(newImageUrl);
-        
-        // Delete old image asynchronously
-        if (post.image_url) {
-            const oldImagePath = path.join(__dirname, '../../uploads/posts', post.image_url);
-            fs.promises.unlink(oldImagePath).catch(e => {
-                if (e.code !== 'ENOENT') console.error('Failed to delete old post image:', e);
-            });
-        }
-    }
-
-    // Validation to prevent empty post
-    const finalContent = content !== undefined ? content : post.content;
-    const finalImage = newImageUrl ? newImageUrl : post.image_url;
-
-    if (!finalContent && !finalImage) {
-        throw new Error('Post must contain either content or an image.');
-    }
-
-    query += ' WHERE post_id = ?';
-    params.push(postId);
-
-    await pool.execute(query, params);
-};
 
 const deletePost = async (postId, userId) => {
     const [posts] = await pool.execute(
@@ -226,6 +175,5 @@ module.exports = {
     createPost,
     getFeed,
     getPostById,
-    updatePost,
     deletePost
 };

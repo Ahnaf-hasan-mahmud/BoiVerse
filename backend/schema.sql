@@ -11,10 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
     profile_picture VARCHAR(255),
     bio TEXT,
     points INT DEFAULT 0,
-    role VARCHAR(50) NOT NULL DEFAULT 'user',
-    status VARCHAR(50) NOT NULL DEFAULT 'ACTIVE',
-    created_at DATETIME NOT NULL,
-    INDEX idx_status (status)
+    created_at DATETIME NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS books (
@@ -40,7 +37,6 @@ CREATE TABLE IF NOT EXISTS posts (
     content TEXT,
     image_url VARCHAR(255),
     created_at DATETIME NOT NULL,
-    updated_at DATETIME NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
     INDEX idx_posts_feed (user_id, created_at)
 );
@@ -51,20 +47,17 @@ CREATE TABLE IF NOT EXISTS comments (
     user_id INT NOT NULL,
     content TEXT NOT NULL,
     created_at DATETIME NOT NULL,
-    updated_at DATETIME NOT NULL,
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
     INDEX idx_comments_post (post_id, created_at)
 );
 
 CREATE TABLE IF NOT EXISTS likes (
-    like_id INT AUTO_INCREMENT PRIMARY KEY,
     post_id INT NOT NULL,
     user_id INT NOT NULL,
-    created_at DATETIME NOT NULL,
+    PRIMARY KEY (post_id, user_id),
     FOREIGN KEY (post_id) REFERENCES posts(post_id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
-    UNIQUE KEY unique_like (post_id, user_id),
     INDEX idx_likes_post (post_id)
 );
 

@@ -36,7 +36,7 @@ export default function LibraryBookCard({ book }: { book: ApiBook }) {
   const [requestSent, setRequestSent] = useState(false);
 
   useEffect(() => {
-    if (user && user.user_id !== book.owner_id && book.availability === "AVAILABLE") {
+    if (user && Number(user.user_id) !== Number(book.owner_id) && book.availability === "AVAILABLE") {
       fetchRequestedBooks().then(set => {
         if (set.has(book.book_id)) {
           setRequestSent(true);
@@ -116,7 +116,7 @@ export default function LibraryBookCard({ book }: { book: ApiBook }) {
         )}
 
         {/* Action Button */}
-        {user && user.user_id !== book.owner_id && book.availability === "AVAILABLE" && (
+        {user && Number(user.user_id) !== Number(book.owner_id) && book.availability === "AVAILABLE" && (
           <div className="mt-4 pt-4 border-t border-[color:var(--color-card)]">
             <button 
               type="button" 

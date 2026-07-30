@@ -32,6 +32,20 @@ export default function AppShell({
     }
   }, [isLoading, isAuthenticated, router]);
 
+  useEffect(() => {
+    let cleanup = () => {};
+    if (isAuthenticated) {
+      import("@/lib/socket").then(({ initSocket, disconnectSocket }) => {
+        const token = localStorage.getItem("boiverse.token");
+        if (token) {
+          initSocket(token);
+          cleanup = () => disconnectSocket();
+        }
+      });
+    }
+    return cleanup;
+  }, [isAuthenticated]);
+
   // While validating the JWT, show a full-screen spinner.
   if (isLoading) {
     return (

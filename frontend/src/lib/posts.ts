@@ -10,7 +10,6 @@ export type ApiPost = {
   content: string | null;
   image_url: string | null;
   created_at: string;
-  updated_at: string;
   comment_count: number;
   like_count: number;
   author: ApiAuthor;
@@ -23,7 +22,6 @@ export type ApiComment = {
   post_id: number;
   content: string;
   created_at: string;
-  updated_at: string;
   author: ApiAuthor;
 };
 
